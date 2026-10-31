@@ -99,4 +99,5 @@ public sealed class NullDeviceController : IDeviceController
 {
     public IReadOnlyList<DeviceInfo> Enumerate() => Array.Empty<DeviceInfo>();
     public void SetEnabled(string instanceId, bool enabled) { }
+    public void Revive(string instanceId) { }
 }

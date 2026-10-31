@@ -1,41 +1,183 @@
 <UserControl x:Class="SAMP.App.Views.RulesView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:app="clr-namespace:SAMP.App">
-    <Grid xmlns:vm="clr-namespace:SAMP.App.Core;assembly=SAMP.App.Core">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <StackPanel>
-            <TextBlock Style="{StaticResource Heading}" Text="Device rules"/>
-            <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,8"
-                       Text="Mass storage is blocked by default. Rules refine that by class, vendor, vendor+product or serial. The most specific rule wins; Block beats Allow when equal."/>
-        </StackPanel>
-        <DataGrid Grid.Row="1" ItemsSource="{Binding Rules}" SelectedItem="{Binding SelectedRule}" AutoGenerateColumns="False"
-                  IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
-                <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="70"/>
-                <DataGridTextColumn Header="Match" Binding="{Binding MatchType}" Width="110"/>
-                <DataGridTextColumn Header="Value" Binding="{Binding Value}" Width="*"/>
-                <DataGridTextColumn Header="Scope" Binding="{Binding Scope}" Width="110"/>
-                <DataGridCheckBoxColumn Header="On" Binding="{Binding Enabled}" Width="40"/>
-            </DataGrid.Columns>
-        </DataGrid>
-        <StackPanel Grid.Row="2" Margin="0,12,0,0">
-            <TextBlock Style="{StaticResource ErrorText}" Text="{Binding ErrorMessage}"/>
-            <TextBlock Style="{StaticResource InfoText}" Text="{Binding InfoMessage}"/>
-            <WrapPanel>
-                <StackPanel Margin="0,0,12,0" Width="150"><TextBlock Text="Name" Style="{StaticResource Label}"/><TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
-                <StackPanel Margin="0,0,12,0" Width="80"><TextBlock Text="Action" Style="{StaticResource Label}"/><ComboBox ItemsSource="{x:Static vm:RulesViewModel.Actions}" SelectedItem="{Binding Action}"/></StackPanel>
-                <StackPanel Margin="0,0,12,0" Width="130"><TextBlock Text="Match on" Style="{StaticResource Label}"/><ComboBox ItemsSource="{x:Static vm:RulesViewModel.MatchTypes}" SelectedItem="{Binding MatchType}"/></StackPanel>
-                <StackPanel Margin="0,0,12,0" Width="230"><TextBlock Text="Value (e.g. 08, 0951, 0951:1666, 0951:1666:SERIAL)" Style="{StaticResource Label}" TextWrapping="Wrap"/><TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
-                <StackPanel Margin="0,0,12,0" Width="130"><TextBlock Text="Scope" Style="{StaticResource Label}"/><ComboBox ItemsSource="{x:Static vm:RulesViewModel.Scopes}" SelectedItem="{Binding Scope}"/></StackPanel>
-                <CheckBox Content="Enabled" IsChecked="{Binding Enabled}" VerticalAlignment="Center" Margin="0,8,12,0"/>
-            </WrapPanel>
-            <StackPanel Orientation="Horizontal">
-                <Button Content="Save rule" Command="{Binding SaveCommand}"/>
-                <Button Content="New" Command="{Binding NewRuleCommand}"/>
-                <Button Content="Delete selected" Command="{Binding DeleteCommand}"/>
+             xmlns:app="clr-namespace:SAMP.App"
+             xmlns:vm="clr-namespace:SAMP.App.Core;assembly=SAMP.App.Core">
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="360"/>
+            <ColumnDefinition Width="16"/>
+            <ColumnDefinition Width="420"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Header -->
+        <DockPanel Grid.ColumnSpan="3" Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="＋  New rule" Command="{Binding NewRuleCommand}" Background="#059669" VerticalAlignment="Top" Margin="12,0,0,0"/>
+            <StackPanel>
+                <TextBlock Style="{StaticResource Heading}" Text="Device rules" Margin="0,0,0,2"/>
+                <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap"
+                           Text="Mass storage is blocked by default. Rules refine that for particular devices. The most specific rule wins (serial number, then model, then vendor, then class); when two are equally specific, Block beats Allow."/>
             </StackPanel>
-        </StackPanel>
+        </DockPanel>
+
+        <!-- Left: all rules -->
+        <GroupBox Grid.Row="1" Header="Rules" Padding="6">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <DataGrid ItemsSource="{Binding Rules}" SelectedItem="{Binding SelectedRule}" AutoGenerateColumns="False" RowHeight="46" MinRowHeight="46"
+                          IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column" BorderThickness="0">
+                    <DataGrid.RowStyle>
+                        <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                            <Style.Triggers>
+                                <!-- a switched-off rule is shown faded -->
+                                <DataTrigger Binding="{Binding Enabled}" Value="False"><Setter Property="Opacity" Value="0.5"/></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.RowStyle>
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Name" Width="*" MinWidth="130">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Note}"/>
+                                        <!-- second line only when something is special about the rule -->
+                                        <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#64748B">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="75">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Style.Triggers>
+                                        <!-- same colours as the rest of the app: blocked = green (protected), allowed = red -->
+                                        <DataTrigger Binding="{Binding Action}" Value="Block"><Setter Property="Foreground" Value="#059669"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding Action}" Value="Allow"><Setter Property="Foreground" Value="#DC2626"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="Matches" Binding="{Binding MatchType, Converter={x:Static app:RuleLabel.Instance}, ConverterParameter=match}" Width="125"/>
+                        <DataGridTextColumn Header="Value" Binding="{Binding Value}" Width="*" MinWidth="120"/>
+                        <DataGridCheckBoxColumn Header="On" Binding="{Binding Enabled}" Width="48"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320"
+                           Style="{StaticResource Label}" Margin="0,40,0,0"
+                           Visibility="{Binding HasNoRules, Converter={x:Static app:BoolToVisibility.Instance}}"
+                           Text="No rules yet. Press “New rule”, or open the Device Log, select a device and choose “Create rule from selected”."/>
+                <TextBlock Grid.Row="1" Style="{StaticResource Label}" Margin="2,6,0,0" TextWrapping="Wrap"
+                           Text="Select a rule to change or delete it. Faded rows are switched off."/>
+            </Grid>
+        </GroupBox>
+
+        <!-- Right: guided form. Only the fields scroll; the summary, messages and buttons stay in view. -->
+        <Grid Grid.Row="1" Grid.Column="2">
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,4,0">
+                <GroupBox Header="{Binding FormTitle}" Padding="10,8,10,4">
+                    <StackPanel>
+                        <!-- 1. action -->
+                        <TextBlock Text="1  What should happen" FontWeight="SemiBold" Foreground="#3730A3" Margin="0,0,0,6"/>
+                        <UniformGrid Columns="2" Margin="0,0,-8,0">
+                            <RadioButton GroupName="action" Style="{StaticResource Segment}" Tag="#059669" Content="Block"
+                                         IsChecked="{Binding Action, Converter={x:Static app:TextEquals.Instance}, ConverterParameter=Block}"/>
+                            <RadioButton GroupName="action" Style="{StaticResource Segment}" Tag="#DC2626" Content="Allow"
+                                         IsChecked="{Binding Action, Converter={x:Static app:TextEquals.Instance}, ConverterParameter=Allow}"/>
+                        </UniformGrid>
+                        <TextBlock Style="{StaticResource Label}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,12"
+                                   Text="Block keeps matching devices blocked. Allow lets them work even while USB storage is blocked."/>
+
+                        <!-- 2. which devices -->
+                        <TextBlock Text="2  Which devices" FontWeight="SemiBold" Foreground="#3730A3" Margin="0,0,0,2"/>
+                        <TextBlock Text="Match on" Style="{StaticResource Label}"/>
+                        <ComboBox ItemsSource="{x:Static vm:RulesViewModel.MatchOptions}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding MatchType}"/>
+                        <TextBlock Text="Value" Style="{StaticResource Label}"/>
+                        <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas"/>
+                        <TextBlock Style="{StaticResource Label}" FontSize="12" TextWrapping="Wrap" Margin="0,-4,0,2">
+                            <Run Text="{Binding ValueHint, Mode=OneWay}"/> <Run Text="Example:"/> <Run Text="{Binding ValueExample, Mode=OneWay}" FontFamily="Consolas" FontWeight="SemiBold"/>
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource ErrorText}" FontSize="12" Margin="0,0,0,4" Text="{Binding ValueError}"/>
+                        <ItemsControl ItemsSource="{x:Static vm:RulesViewModel.ClassPicks}" Margin="0,0,0,8"
+                                      Visibility="{Binding ShowClassPicks, Converter={x:Static app:BoolToVisibility.Instance}}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding Label}" CommandParameter="{Binding Value}" FontSize="12" Padding="10,4" Background="#6366F1"
+                                            Margin="0,0,6,6"
+                                            Command="{Binding DataContext.PickValueCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- 3. when -->
+                        <TextBlock Text="3  When it applies" FontWeight="SemiBold" Foreground="#3730A3" Margin="0,4,0,6"/>
+                        <UniformGrid Columns="2" Margin="0,0,-8,0">
+                            <RadioButton GroupName="scope" Style="{StaticResource Segment}" Content="Always"
+                                         IsChecked="{Binding Scope, Converter={x:Static app:TextEquals.Instance}, ConverterParameter=Always}"/>
+                            <RadioButton GroupName="scope" Style="{StaticResource Segment}" Content="While USB is blocked"
+                                         IsChecked="{Binding Scope, Converter={x:Static app:TextEquals.Instance}, ConverterParameter=OnlyWhenLocked}"/>
+                        </UniformGrid>
+                        <TextBlock Style="{StaticResource Label}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,6"
+                                   Text="“While USB is blocked” means the rule is ignored during an unblock window."/>
+                        <CheckBox Content="Rule is switched on" IsChecked="{Binding Enabled}" Margin="0,0,0,8"/>
+                        <CheckBox IsChecked="{Binding DontLog}" Margin="0,0,0,2" Content="Don't log these devices"/>
+                        <TextBlock Style="{StaticResource Label}" FontSize="12" TextWrapping="Wrap" Margin="22,0,0,12"
+                                   Text="Connections and removals of matching devices are left out of the device log, so they do not appear under Device activity. They are still blocked or allowed as the rule says, and a blocked device still shows the alert. Adding or changing this rule is recorded in the audit log."/>
+
+                        <!-- 4. name -->
+                        <TextBlock Text="4  Name and notes" FontWeight="SemiBold" Foreground="#3730A3" Margin="0,0,0,2"/>
+                        <TextBlock Text="Name" Style="{StaticResource Label}"/>
+                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="80"/>
+                        <TextBlock Text="Note (optional)" Style="{StaticResource Label}"/>
+                        <TextBox Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54"
+                                 VerticalScrollBarVisibility="Auto" MaxLength="300"/>
+                    </StackPanel>
+                </GroupBox>
+                </StackPanel>
+            </ScrollViewer>
+
+            <StackPanel Grid.Row="1" Margin="0,8,4,0">
+                <TextBlock Style="{StaticResource ErrorText}" Text="{Binding ErrorMessage}"/>
+                <TextBlock Style="{StaticResource InfoText}" Text="{Binding InfoMessage}"/>
+
+                <!-- plain-language summary -->
+                <Border CornerRadius="8" Padding="14,10" Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1.5" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="THIS RULE WILL" FontSize="11" FontWeight="SemiBold" Foreground="#4338CA"/>
+                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="14" Foreground="#1E1B4B" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- actions -->
+                <WrapPanel>
+                    <Button Content="{Binding SaveText}" Command="{Binding SaveCommand}" IsDefault="True" MinWidth="130"/>
+                    <Button Content="Clear form" Command="{Binding NewRuleCommand}" Background="#64748B"/>
+                    <Button Content="Delete rule" Command="{Binding DeleteCommand}" Background="#DC2626"
+                            Visibility="{Binding IsEditing, Converter={x:Static app:BoolToVisibility.Instance}}"/>
+                </WrapPanel>
+                <Border CornerRadius="8" Padding="12,8" Background="#FEE2E2" BorderBrush="#FCA5A5" BorderThickness="1.5" Margin="0,6,0,0"
+                        Visibility="{Binding ConfirmingDelete, Converter={x:Static app:BoolToVisibility.Instance}}">
+                    <StackPanel>
+                        <TextBlock Text="Delete this rule? Devices it matched go back to the default behaviour." TextWrapping="Wrap" Foreground="#7F1D1D"/>
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button Content="Yes, delete" Command="{Binding ConfirmDeleteCommand}" Background="#DC2626"/>
+                            <Button Content="Keep it" Command="{Binding CancelDeleteCommand}" Background="#64748B"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
     </Grid>
 </UserControl>

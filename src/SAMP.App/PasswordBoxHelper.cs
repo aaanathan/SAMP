@@ -8,12 +8,14 @@ public static class PasswordBoxHelper
 {
     public static readonly DependencyProperty BoundPasswordProperty = DependencyProperty.RegisterAttached(
         "BoundPassword", typeof(string), typeof(PasswordBoxHelper),
-        new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnBoundPasswordChanged));
+        // Default is null (not ""): the initial "" from the view model must count as a change, because the
+        // change callback is what subscribes to PasswordChanged.
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnBoundPasswordChanged));
 
     private static readonly DependencyProperty UpdatingProperty =
         DependencyProperty.RegisterAttached("Updating", typeof(bool), typeof(PasswordBoxHelper));
 
-    public static string GetBoundPassword(DependencyObject d) => (string)d.GetValue(BoundPasswordProperty);
+    public static string GetBoundPassword(DependencyObject d) => (string?)d.GetValue(BoundPasswordProperty) ?? "";
     public static void SetBoundPassword(DependencyObject d, string v) => d.SetValue(BoundPasswordProperty, v);
 
     private static void OnBoundPasswordChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

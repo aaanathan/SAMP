@@ -96,7 +96,23 @@ public sealed class PipeSampService(PipeClient pipe) : ISampService
         CallAsync("password.change", new { current, @new }, True);
 
     public Task<Result<StatusInfo>> GetStatusAsync() => CallAsync<StatusInfo>("status");
-    public Task<Result<bool>> UnblockAsync(int? minutes) => CallAsync("unblock", new { minutes }, True);
+    public Task<Result<bool>> UnblockAsync(int? minutes, bool untilReboot = false, string? password = null, string? totp = null) =>
+        CallAsync("unblock", new { minutes, untilReboot, password, totp }, True);
+    public Task<Result<BlockAlertsInfo>> GetBlockAlertsAsync(long afterId) => CallAsync<BlockAlertsInfo>("alerts.poll", new { afterId });
+    public Task<Result<InternetStatusInfo>> GetInternetStatusAsync() => CallAsync<InternetStatusInfo>("internet.status");
+    public Task<Result<bool>> UnblockInternetAsync(int? minutes, bool untilReboot = false, string? password = null, string? totp = null) =>
+        CallAsync("internet.unblock", new { minutes, untilReboot, password, totp }, True);
+    public Task<Result<TotpStatusInfo>> GetTotpStatusAsync() => CallAsync<TotpStatusInfo>("totp.status");
+    public Task<Result<bool>> ProvisionTotpAsync(string password, string secret, int periodSeconds, string code) =>
+        CallAsync("totp.provision", new { password, secret, periodSeconds, code }, True);
+    public Task<Result<bool>> ClearTotpAsync(string password) => CallAsync("totp.clear", new { password }, True);
+    public Task<Result<bool>> BlockInternetAsync() => CallAsync("internet.block", null, True);
+    public Task<Result<InternetSettingsInfo>> GetInternetSettingsAsync() => CallAsync<InternetSettingsInfo>("internet.settings");
+    public Task<Result<bool>> SetInternetEnabledAsync(bool enabled) => CallAsync("internet.setEnabled", new { enabled }, True);
+    public Task<Result<bool>> SetInternetDurationAsync(int minutes, bool applyToCurrent) => CallAsync("internet.setDuration", new { minutes, applyToCurrent }, True);
+    public Task<Result<bool>> SetInternetMaxAsync(int minutes) => CallAsync("internet.setMax", new { minutes }, True);
+    public Task<Result<bool>> SetInternetNetworksAsync(string networks) => CallAsync("internet.setNetworks", new { networks }, True);
+
     public Task<Result<bool>> BlockAsync() => CallAsync("block", map: True);
 
     public Task<Result<List<UserInfo>>> ListUsersAsync() => CallAsync<List<UserInfo>>("users.list");
@@ -112,7 +128,7 @@ public sealed class PipeSampService(PipeClient pipe) : ISampService
 
     public Task<Result<bool>> SaveRuleAsync(RuleInfo r)
     {
-        var args = new { id = r.Id, name = r.Name, enabled = r.Enabled, action = r.Action, matchType = r.MatchType, value = r.Value, scope = r.Scope, note = r.Note };
+        var args = new { id = r.Id, name = r.Name, enabled = r.Enabled, action = r.Action, matchType = r.MatchType, value = r.Value, scope = r.Scope, note = r.Note, dontLog = r.DontLog };
         return CallAsync(r.Id == 0 ? "rules.add" : "rules.update", args, True);
     }
 
@@ -122,6 +138,7 @@ public sealed class PipeSampService(PipeClient pipe) : ISampService
     public Task<Result<bool>> SetDurationAsync(int minutes, bool applyToCurrent) => CallAsync("settings.setDuration", new { minutes, applyToCurrent }, True);
     public Task<Result<bool>> SetMaxAsync(int minutes) => CallAsync("settings.setMax", new { minutes }, True);
     public Task<Result<bool>> SetExternalLogPathAsync(string path) => CallAsync("settings.setExternalLogPath", new { path }, True);
+    public Task<Result<bool>> SetTimeZoneAsync(string timeZoneId) => CallAsync("settings.setTimeZone", new { id = timeZoneId }, True);
 
     public Task<Result<bool>> ChangeUninstallPasswordAsync(string? current, string? adminPassword, string @new) =>
         CallAsync("uninstall.change", new { current, adminPassword, @new }, True);
@@ -132,5 +149,14 @@ public sealed class PipeSampService(PipeClient pipe) : ISampService
     public Task<Result<List<DeviceLogRow>>> QueryDeviceLogAsync(DateTime? fromUtc, DateTime? toUtc, int limit) =>
         CallAsync<List<DeviceLogRow>>("devicelog.query", new { fromUtc = fromUtc?.ToString("o"), toUtc = toUtc?.ToString("o"), limit });
 
+    public Task<Result<LogExportStartInfo>> StartLogExportAsync(string password, DateTime? fromUtc, DateTime? toUtc, bool includeHeartbeats) =>
+        CallAsync<LogExportStartInfo>("logs.export.start", new { password, fromUtc = fromUtc?.ToString("o"), toUtc = toUtc?.ToString("o"), includeHeartbeats });
+    public Task<Result<LogExportPageInfo>> GetLogExportPageAsync(string section, long after) =>
+        CallAsync<LogExportPageInfo>("logs.export.page", new { section, after });
+    public Task<Result<LogExportFinishInfo>> FinishLogExportAsync(long auditRecords, long deviceRecords, long skippedHeartbeats) =>
+        CallAsync<LogExportFinishInfo>("logs.export.finish", new { auditRecords, deviceRecords, skippedHeartbeats });
+    public Task<Result<bool>> SetLogRetentionAsync(int days) => CallAsync("settings.setRetention", new { days }, True);
+
     public Task<Result<VerifyInfo>> VerifyDeviceLogAsync() => CallAsync<VerifyInfo>("devicelog.verify");
+    public Task<Result<List<DeviceEventRow>>> QueryDeviceEventsAsync(int limit) => CallAsync<List<DeviceEventRow>>("devices.recent", new { limit });
 }

@@ -22,7 +22,7 @@ public sealed class TrayController : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => exit()));
 
-        _icon = new NotifyIcon { Icon = SystemIcons.Shield, Visible = true, ContextMenuStrip = menu, Text = "SAMP – signed out" };
+        _icon = new NotifyIcon { Icon = LoadIcon(), Visible = true, ContextMenuStrip = menu, Text = "SAMP – signed out" };
         _icon.DoubleClick += (_, _) => open();
 
         shell.PropertyChanged += OnShellChanged;
@@ -31,6 +31,18 @@ public sealed class TrayController : IDisposable
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         t.Tick += (_, _) => Refresh();
         t.Start();
+    }
+
+    /// <summary>The product icon from the app resources; falls back to the stock shield if it cannot be loaded.</summary>
+    private static Icon LoadIcon()
+    {
+        try
+        {
+            var res = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/samp.ico"));
+            if (res != null) using (res.Stream) return new Icon(res.Stream);
+        }
+        catch (Exception e) when (e is System.IO.IOException or ArgumentException) { /* use the fallback */ }
+        return SystemIcons.Shield;
     }
 
     private void OnShellChanged(object? sender, PropertyChangedEventArgs e)

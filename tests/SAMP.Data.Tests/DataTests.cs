@@ -144,3 +144,41 @@ public class CorruptionTests
         Assert.Throws<InvalidOperationException>(() => new SqlCipherDatabase(garbage, e.Key));
     }
 }
+
+
+public class RuleDontLogStorageTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "samp-dl-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch (IOException) { } }
+
+    [Fact]
+    public void A_database_made_before_this_option_upgrades_keeps_its_rules_and_stores_the_new_flag()
+    {
+        Directory.CreateDirectory(_dir);
+        var key = DatabaseKeyStore.LoadOrCreate(Path.Combine(_dir, "k"), new PassthroughKeyProtector());
+        var path = Path.Combine(_dir, "old.db");
+
+        // the database exactly as the previous version left it (schema version 3), with a rule in it
+        using (var old = new SqlCipherDatabase(path, key, Migrator.Main.Take(3).ToList()))
+            old.With(c =>
+            {
+                using var cmd = c.Cmd("INSERT INTO BlockRules (Name, Enabled, Action, MatchType, Value, Scope, Note, CreatedBy, CreatedAtUtc) VALUES ('Old rule', 1, 0, 1, '0781', 0, NULL, NULL, '2026-01-01T00:00:00.0000000Z');");
+                cmd.ExecuteNonQuery();
+            });
+
+        using var upgraded = new SqlCipherDatabase(path, key);     // opens with every migration: this is the upgrade
+        var store = new SqliteBlockRuleStore(upgraded);
+        var old1 = Assert.Single(store.List());
+        Assert.Equal("Old rule", old1.Name);
+        Assert.False(old1.DontLog);                                  // existing rules keep logging as before
+
+        var id = store.Add(new BlockRule { Name = "Keyboards", Enabled = true, Action = RuleAction.Allow, MatchType = BlockMatchType.DeviceClass, Value = "03", Scope = RuleScope.Always, DontLog = true, CreatedAtUtc = DateTime.UtcNow });
+        Assert.True(store.List().Single(r => r.Id == id).DontLog);
+
+        var mine = store.List().Single(r => r.Id == id);
+        mine.DontLog = false;
+        store.Update(mine);
+        Assert.False(store.List().Single(r => r.Id == id).DontLog);
+        Assert.False(store.List().Single(r => r.Id == old1.Id).DontLog);
+    }
+}

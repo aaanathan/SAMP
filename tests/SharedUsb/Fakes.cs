@@ -45,12 +45,43 @@ public sealed class FakeDevices : IDeviceController
 {
     public List<DeviceInfo> Devices { get; } = new();
     public List<(string Id, bool Enabled)> Calls { get; } = new();
+    public List<string> Revived { get; } = new();
+    /// <summary>Switching these devices off (or on) fails, like pnputil refusing.</summary>
+    public HashSet<string> FailSetEnabledFor { get; } = new();
+    public bool FailRevive { get; set; }
     public IReadOnlyList<DeviceInfo> Enumerate() => Devices.ToList();
     public void SetEnabled(string instanceId, bool enabled)
     {
         Calls.Add((instanceId, enabled));
+        if (FailSetEnabledFor.Contains(instanceId)) throw new InvalidOperationException($"pnputil exited with 1 for {instanceId}");
         var i = Devices.FindIndex(d => d.InstanceId == instanceId);
-        if (i >= 0) Devices[i] = Devices[i] with { Enabled = enabled };
+        if (i >= 0) Devices[i] = Devices[i] with { Enabled = enabled, ProblemCode = enabled ? 0 : DeviceProblem.Disabled };
+    }
+    public void Revive(string instanceId)
+    {
+        Revived.Add(instanceId);
+        if (FailRevive) throw new InvalidOperationException("pnputil could not restart the device");
+        var i = Devices.FindIndex(d => d.InstanceId == instanceId);
+        if (i >= 0) Devices[i] = Devices[i] with { Enabled = true, ProblemCode = 0 };
     }
 }
 
+public sealed class FakeNetBlocker : INetworkBlocker
+{
+    public bool Blocked { get; private set; }
+    public string Addresses { get; private set; } = "";
+    public int ApplyCount { get; private set; }
+    public bool FailNext { get; set; }
+
+    public void Apply(bool blocked, string blockedAddresses)
+    {
+        if (FailNext) { FailNext = false; throw new InvalidOperationException("firewall unavailable"); }
+        Blocked = blocked; Addresses = blocked ? blockedAddresses : ""; ApplyCount++;
+    }
+
+    public bool IsInSync(bool blocked, string blockedAddresses) =>
+        blocked ? Blocked && NetworkRanges.SameAddresses(Addresses, blockedAddresses) : !Blocked;
+
+    /// <summary>Someone deletes the rule by hand.</summary>
+    public void Tamper() { Blocked = false; Addresses = ""; }
+}

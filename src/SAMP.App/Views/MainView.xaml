@@ -4,16 +4,43 @@
              xmlns:app="clr-namespace:SAMP.App">
     <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <DockPanel Background="#F3F4F6">
+        <DockPanel Background="{StaticResource SidebarBackground}">
+            <StackPanel DockPanel.Dock="Top" Margin="12,14,12,4">
+                <Image Width="64" Height="64" HorizontalAlignment="Left" Source="pack://application:,,,/Assets/samp.png"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock Text="SAMP" Foreground="White" FontSize="22" FontWeight="Bold" Margin="0,6,0,0"/>
+                <TextBlock Text="StandAlone Machine Protector" Foreground="#C4B5FD" TextWrapping="Wrap" FontSize="12"/>
+            </StackPanel>
             <StackPanel DockPanel.Dock="Bottom" Margin="12">
-                <TextBlock Text="{Binding CurrentUser.DisplayName}" FontWeight="SemiBold"/>
-                <TextBlock Text="{Binding CurrentUser.Role}" Style="{StaticResource Label}"/>
-                <Button Content="Sign out" Command="{Binding LogoutCommand}" Margin="0,8,0,0"/>
+                <TextBlock Text="{Binding CurrentUser.DisplayName}" FontWeight="SemiBold" Foreground="White"/>
+                <TextBlock Text="{Binding CurrentUser.Role}" Foreground="#C4B5FD"/>
+                <Button Content="Sign out" Command="{Binding LogoutCommand}" Margin="0,8,0,0" Background="#F43F5E"/>
             </StackPanel>
             <ListBox ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedNav}" DisplayMemberPath="Title"
                      BorderThickness="0" Background="Transparent" Margin="0,12,0,0">
                 <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem"><Setter Property="Padding" Value="16,8"/></Style>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Foreground" Value="#E0E7FF"/>
+                        <Setter Property="FontSize" Value="14"/>
+                        <Setter Property="Margin" Value="8,2"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="bd" CornerRadius="6" Padding="14,9" Background="Transparent">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#33FFFFFF"/></Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="#FBBF24"/>
+                                            <Setter Property="Foreground" Value="#312E81"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
                 </ListBox.ItemContainerStyle>
             </ListBox>
         </DockPanel>

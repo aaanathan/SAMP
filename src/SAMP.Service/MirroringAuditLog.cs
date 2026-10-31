@@ -14,5 +14,6 @@ public sealed class MirroringAuditLog(IAuditLog inner, DeviceLog deviceLog) : IA
     }
 
     public IReadOnlyList<AuditEntry> Query(int limit) => inner.Query(limit);
+    public IReadOnlyList<AuditEntry> After(long afterId, int limit) => inner.After(afterId, limit);
     public AuditVerifyResult Verify() => inner.Verify();
 }

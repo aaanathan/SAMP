@@ -17,6 +17,8 @@ public sealed class BlockRule
     public string Value { get; set; } = "";
     public RuleScope Scope { get; set; }
     public string? Note { get; set; }
+    /// <summary>Devices this rule matches are not written to the device log (and so not shown under Device activity). Blocking and allowing are unaffected.</summary>
+    public bool DontLog { get; set; }
     public long? CreatedBy { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }
@@ -30,7 +32,25 @@ public sealed record DeviceInfo(
     string? ClassGuid,
     string? Name,
     bool IsMassStorage,
-    bool Enabled = true);
+    bool Enabled = true,
+    /// <summary>Windows' device problem code (0 = working). 22 = disabled, 28 = no driver installed, 48 = blocked by policy.</summary>
+    int ProblemCode = 0)
+{
+    /// <summary>Switched on and working. A device without a driver (code 28) is not working even though nobody disabled it.</summary>
+    public bool IsRunning => Enabled && ProblemCode == 0;
+
+    /// <summary>The device is there but has no working driver, which is what a device-install restriction leaves behind.</summary>
+    public bool NeedsDriver => DeviceProblem.NeedsDriver(ProblemCode);
+}
+
+public static class DeviceProblem
+{
+    public const int Disabled = 22;
+    public const int DriverNotInstalled = 28;
+    public const int BlockedByPolicy = 48;
+
+    public static bool NeedsDriver(int code) => code is DriverNotInstalled or BlockedByPolicy;
+}
 
 public enum DeviceDecision { Allow, Block }
 
@@ -130,6 +150,13 @@ public static class RuleEvaluator
             return na != null && na == RuleHex.Norm(b, 4);
         }
     }
+
+    /// <summary>
+    /// True when any rule that is switched on and applies right now matches the device and says "don't log". It is any matching rule, not just the
+    /// winning one: "don't log my keyboards" must hold even when a more specific Allow or Block rule decides what happens to a particular keyboard.
+    /// </summary>
+    public static bool ShouldSkipLog(DeviceInfo device, IEnumerable<BlockRule> rules, bool globalBlocked) =>
+        rules.Any(r => r.Enabled && r.DontLog && (r.Scope == RuleScope.Always || globalBlocked) && Matches(r, device));
 
     /// <summary>Most specific matching rule wins; at equal specificity Block beats Allow.
     /// With no match, mass storage follows the global state and everything else is untouched.</summary>

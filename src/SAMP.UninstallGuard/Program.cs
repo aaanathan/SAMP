@@ -56,6 +56,9 @@ static int RestorePolicy()
     if (!OperatingSystem.IsWindows()) return 0;
     try { new RegistryUsbBlocker(new WindowsRegistryAccess()).Apply(globalBlocked: false, Array.Empty<BlockRule>()); }
     catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidOperationException) { Console.Error.WriteLine("Policy cleanup: " + e.Message); }
+    // Take the internet block out as well, so a removed SAMP never leaves the machine cut off.
+    try { new WindowsFirewallBlocker().Apply(blocked: false, blockedAddresses: ""); }
+    catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidOperationException or System.Runtime.InteropServices.COMException) { Console.Error.WriteLine("Firewall cleanup: " + e.Message); }
     try
     {
         var devices = new WindowsDeviceController();

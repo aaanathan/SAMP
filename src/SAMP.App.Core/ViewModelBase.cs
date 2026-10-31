@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using SAMP.Client;
 
 namespace SAMP.App.Core;
@@ -11,6 +12,11 @@ public abstract partial class ViewModelBase : ObservableObject
 
     /// <summary>Called when the screen is shown (and again on refresh).</summary>
     public virtual Task LoadAsync() => Task.CompletedTask;
+
+    private IAsyncRelayCommand? _loadCommand;
+
+    /// <summary>Bound by the "Refresh" buttons: re-runs <see cref="LoadAsync"/>.</summary>
+    public IAsyncRelayCommand LoadCommand => _loadCommand ??= new AsyncRelayCommand(LoadAsync);
 
     /// <summary>Reloads data after a successful action without losing the confirmation message it just set.</summary>
     protected async Task ReloadAsync()

@@ -30,6 +30,7 @@ public sealed partial class ShellViewModel : ViewModelBase
 
     public ObservableCollection<NavItem> NavItems { get; } = new();
     public ServiceUnavailableViewModel Unavailable { get; }
+    public StartupViewModel Startup { get; } = new();
     private DateTime _lastRetry;
 
     /// <summary>What the window shows. Main is the shell itself (navigation + current page).</summary>
@@ -41,8 +42,15 @@ public sealed partial class ShellViewModel : ViewModelBase
         ShellState.ChangePassword => ForcedChange,
         ShellState.ServiceUnavailable => Unavailable,
         ShellState.Main => this,
-        _ => "Starting…",
+        _ => Startup,
     };
+
+    /// <summary>Devices SAMP has just blocked (a new plug-in, or an attached stick when the block returns). Works on the sign-in screen too.</summary>
+    public event Action<IReadOnlyList<BlockAlertInfo>>? DeviceBlocked;
+
+    private static readonly TimeSpan AlertPollEvery = TimeSpan.FromSeconds(3);
+    private DateTime _lastAlertPoll = DateTime.MinValue;
+    private long _alertCursor = -1;   // -1: not synchronised with the service yet
 
     /// <summary>Toast/tray messages such as the 10-minute and 1-minute auto-block warnings.</summary>
     public event Action<string>? Notification;
@@ -141,6 +149,8 @@ public sealed partial class ShellViewModel : ViewModelBase
         Dashboard = new DashboardViewModel(_svc, _clock, user);
         Dashboard.Warning += m => Notification?.Invoke(m);
         NavItems.Add(new NavItem("Dashboard", Dashboard));
+        // Operators can unblock USB, so they get the Policy page too (with just that control); the rest of it is Admin-only.
+        if (user.CanUnblock) NavItems.Add(new NavItem("Policy", new PolicyViewModel(_svc, Dashboard)));
         if (user.IsAdmin)
         {
             Rules = new RulesViewModel(_svc);
@@ -199,6 +209,35 @@ public sealed partial class ShellViewModel : ViewModelBase
         return Login.RefreshPublicStatusAsync();
     }
 
+    // ---- "device blocked" alerts -------------------------------------------------------------------
+
+    /// <summary>
+    /// Used when the service started this app to show some alerts: carry on from the last one shown, so a device blocked a moment later
+    /// is still announced instead of being absorbed by the first poll.
+    /// </summary>
+    public void ContinueAlertsFrom(long lastShownId)
+    {
+        if (lastShownId > _alertCursor) _alertCursor = lastShownId;
+    }
+
+    private async Task PollBlockAlertsAsync()
+    {
+        if (State is ShellState.Starting or ShellState.ServiceUnavailable) { _alertCursor = -1; return; }   // resynchronise once it is back
+        var now = _clock.UtcNow;
+        if (now - _lastAlertPoll < AlertPollEvery) return;
+        _lastAlertPoll = now;
+
+        var r = await _svc.GetBlockAlertsAsync(_alertCursor);
+        if (!r.Ok) return;
+        var latest = Math.Max(r.Value!.LatestId, r.Value.Alerts.Count > 0 ? r.Value.Alerts.Max(a => a.Id) : 0);
+
+        // First contact, or the service restarted (its ids start again from 1): just note where it is. Never replay old alerts.
+        if (_alertCursor < 0 || latest < _alertCursor) { _alertCursor = latest; return; }
+
+        _alertCursor = latest;
+        if (r.Value.Alerts.Count > 0) DeviceBlocked?.Invoke(r.Value.Alerts);
+    }
+
     // ---- idle handling -----------------------------------------------------------------------------
 
     /// <summary>Call on any user input.</summary>
@@ -207,6 +246,7 @@ public sealed partial class ShellViewModel : ViewModelBase
     /// <summary>Call about once a second from a UI timer.</summary>
     public async Task TickAsync()
     {
+        await PollBlockAlertsAsync();
         if (State == ShellState.ServiceUnavailable && _clock.UtcNow - _lastRetry >= TimeSpan.FromSeconds(10))
         {
             _lastRetry = _clock.UtcNow;

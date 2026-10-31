@@ -107,7 +107,7 @@ public sealed class MonitorWorker(ILogger<MonitorWorker> logger) : BackgroundSer
     }
 
     private static MonitorDevice ToDto(DeviceInfo d) =>
-        new(d.InstanceId, d.VendorId, d.ProductId, d.Serial, d.ClassCode, d.ClassGuid, d.Name, d.IsMassStorage, d.Enabled);
+        new(d.InstanceId, d.VendorId, d.ProductId, d.Serial, d.ClassCode, d.ClassGuid, d.Name, d.IsMassStorage, d.Enabled, d.ProblemCode);
 
     private static string? ActiveUser()
     {

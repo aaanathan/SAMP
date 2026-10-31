@@ -1,8 +1,8 @@
 <Window x:Class="SAMP.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SAMP – USB Access Manager" Height="640" Width="980" MinHeight="520" MinWidth="760"
-        WindowStartupLocation="CenterScreen">
+        Title="SAMP – StandAlone Machine Protector" Icon="pack://application:,,,/Assets/samp.ico" Height="720" Width="1180" MinHeight="620" MinWidth="960"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType" UseLayoutRounding="True" Background="{StaticResource AppBackground}">
     <Grid>
         <ContentControl Content="{Binding Screen}" Margin="0"/>
     </Grid>

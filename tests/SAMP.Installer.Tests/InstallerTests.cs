@@ -60,7 +60,8 @@ public class InnoScriptTests
     {
         var guard = Read("GuardProgram.cs.txt");
         foreach (var flag in Regex.Matches(_iss, @"'(--[a-z-]+)").Select(m => m.Groups[1].Value).Concat(
-                     Regex.Matches(_iss, @"""(--[a-z-]+)").Select(m => m.Groups[1].Value)).Distinct())
+                     Regex.Matches(_iss, @"""(--[a-z-]+)").Select(m => m.Groups[1].Value)).Distinct()
+                 .Where(f => f != "--tray"))   // --tray is an option of SAMP.exe (start in the tray), not of the guard
             Assert.Contains($"\"{flag}\"", guard);
         foreach (var flag in new[] { "--begin-maintenance", "--password-file", "--restore-policy" })
             Assert.Contains(flag, _iss);
@@ -92,10 +93,20 @@ public class InnoScriptTests
     public void Upgrades_and_reinstalls_of_an_existing_protected_install_require_the_password_too()
     {
         Assert.Contains("PasswordPage", _iss);
-        Assert.Matches(@"ShouldSkipPage[\s\S]*ExistingAppDir = ''", _iss);
+        // Protected means: an install exists AND the service that checks the password is still registered.
+        Assert.Contains("ProtectedInstall := (Dir <> '') and ServiceInstalled(MainService)", _iss);
+        Assert.Matches(@"ShouldSkipPage[\s\S]*not ProtectedInstall", _iss);
         var prepare = Section("function PrepareToInstall");
-        Assert.Contains("if not MaintenanceOpen", prepare);
+        Assert.Contains("ServiceInstalled(MainService) and not MaintenanceOpen", prepare);
         Assert.True(prepare.IndexOf("MaintenanceOpen", StringComparison.Ordinal) < prepare.IndexOf("StopAndRemoveServices", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_failed_upgrade_that_removed_the_service_can_be_retried_and_uninstalled_without_a_password()
+    {
+        // Otherwise the half-finished install could never be repaired: there is no service left to verify the password.
+        var uninstall = Section("function InitializeUninstall");
+        Assert.Matches(@"if not ServiceInstalled\(MainService\) then[\s\S]*Result := True;[\s\S]*Exit;", uninstall);
     }
 
     [Fact]
@@ -108,14 +119,91 @@ public class InnoScriptTests
     }
 
     [Fact]
-    public void Services_are_disabled_before_they_are_stopped_so_they_cannot_revive_each_other()
+    public void Services_are_deleted_before_they_are_stopped_so_they_cannot_revive_each_other()
+    {
+        // "sc config ... start= disabled" is refused by the services' own security descriptor, so deletion does the job:
+        // a service marked for deletion cannot be started again.
+        var body = Section("procedure StopAndRemoveServices");
+        Assert.DoesNotContain("start= disabled", body);
+        var delete = body.IndexOf("'delete '", StringComparison.Ordinal);
+        var stop = body.IndexOf("'stop '", StringComparison.Ordinal);
+        Assert.InRange(delete, 0, stop - 1);
+    }
+
+    [Fact]
+    public void Leftover_processes_are_ended_so_their_files_are_not_locked()
     {
         var body = Section("procedure StopAndRemoveServices");
-        var disable = body.IndexOf("start= disabled", StringComparison.Ordinal);
         var stop = body.IndexOf("'stop '", StringComparison.Ordinal);
-        var delete = body.IndexOf("'delete '", StringComparison.Ordinal);
-        Assert.InRange(disable, 0, stop - 1);
-        Assert.InRange(stop, disable + 1, delete - 1);
+        foreach (var exe in new[] { "SAMP.Monitor.exe", "SAMP.Service.exe", "SAMP.exe" })
+        {
+            var kill = body.IndexOf($"KillProcess('{exe}')", StringComparison.Ordinal);
+            Assert.True(kill > stop, exe);
+        }
+        Assert.Contains("taskkill.exe", Section("procedure KillProcess"));
+    }
+
+    [Fact]
+    public void The_it_unlock_secret_is_written_only_after_its_folder_is_locked_down_and_before_the_services_start()
+    {
+        var body = Section("procedure ProvisionTotpSecret");
+        var lockDown = body.IndexOf("icacls.exe", StringComparison.Ordinal);
+        var write = body.IndexOf("SaveStringToFile", StringComparison.Ordinal);
+        Assert.True(lockDown > 0 && write > lockDown, "the folder must be restricted before the secret is written");
+        Assert.Contains("/inheritance:r", body);
+        Assert.Contains("*S-1-5-18", body);                                  // SYSTEM
+        Assert.Contains("*S-1-5-32-544", body);                              // Administrators
+        // if the folder cannot be locked down the routine returns without writing anything
+        Assert.Matches(@"icacls[\s\S]*<> 0 then[\s\S]*Exit;[\s\S]*SaveStringToFile", body);
+
+        var step = Section("procedure CurStepChanged");
+        Assert.True(step.IndexOf("ProvisionTotpSecret", StringComparison.Ordinal) < step.IndexOf("Sc('start '", StringComparison.Ordinal),
+            "the secret must be in place before the service starts and imports it");
+    }
+
+    [Fact]
+    public void The_it_unlock_secret_is_never_written_to_the_setup_log()
+    {
+        foreach (var line in _iss.Split('\n').Where(l => l.Contains("Log(", StringComparison.Ordinal)))
+            Assert.DoesNotContain("TotpSecretValue", line);
+        Assert.DoesNotContain("TotpSecretValue", Section("function RunHidden"));    // RunHidden logs its arguments
+    }
+
+    [Fact]
+    public void Without_a_secret_the_installer_provisions_nothing()
+    {
+        Assert.Contains("if TotpSecretValue = '' then Exit;", _iss);
+        Assert.Matches(@"#ifndef TotpSecret\s+#define TotpSecret """"", _iss);
+    }
+
+    [Fact]
+    public void The_build_script_feeds_the_secret_from_the_totp_qr_folder_without_echoing_it()
+    {
+        var build = File.ReadAllText(Path.Combine(Root(), "installer", "build.ps1"));
+        Assert.Contains("TOTP_QR", build);
+        Assert.Contains("/DTotpSecret=", build);
+        Assert.DoesNotMatch(@"Write-Host[^\n]*\$lines\[0\]", build);              // the key itself is never printed
+    }
+
+    [Fact]
+    public void The_secret_folder_is_not_tracked_by_git()
+    {
+        var ignore = File.ReadAllText(Path.Combine(Root(), ".gitignore"));
+        Assert.Matches(@"(?m)^TOTP_QR/\s*$", ignore);
+    }
+
+    [Fact]
+    public void The_app_starts_quietly_in_the_tray_from_two_places_because_the_run_entry_can_be_removed_by_security_software()
+    {
+        Assert.Matches(@"CurrentVersion\\Run""[\s\S]*ValueData: ""+\{app\}\\SAMP\.exe""+ --tray""", _iss);
+        Assert.Matches(@"\{commonstartup\}\\SAMP""; Filename: ""\{app\}\\SAMP\.exe""; Parameters: ""--tray""", _iss);
+    }
+
+    private static string Root()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "SAMP.slnx"))) return dir.FullName;
+        throw new InvalidOperationException("repository root not found");
     }
 
     /// <summary>Text from the given routine header to the next top-level routine.</summary>
@@ -125,5 +213,34 @@ public class InnoScriptTests
         Assert.True(start >= 0, header);
         var next = Regex.Match(_iss[(start + header.Length)..], @"\n(function|procedure) ");
         return next.Success ? _iss.Substring(start, header.Length + next.Index) : _iss[start..];
+    }
+}
+
+public class DefaultCredentialsPackagingTests
+{
+    private static string Iss => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "SAMP.iss"));
+
+    [Fact]
+    public void The_credentials_file_is_never_listed_as_an_installed_file()
+    {
+        Assert.DoesNotContain("default-credentials", Iss, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch(@"(?im)^\s*Source:.*credential", Iss);
+    }
+
+    [Fact]
+    public void The_defaults_are_written_only_after_the_folder_is_locked_down()
+    {
+        var proc = Iss[Iss.IndexOf("procedure ProvisionAdminDefaults", StringComparison.Ordinal)..];
+        proc = proc[..proc.IndexOf("procedure CreateService", StringComparison.Ordinal)];
+        Assert.True(proc.IndexOf("icacls", StringComparison.Ordinal) < proc.IndexOf("SaveStringToFile", StringComparison.Ordinal));
+        Assert.Contains("ProvisionAdminDefaults;", Iss[Iss.IndexOf("procedure CurStepChanged", StringComparison.Ordinal)..]);
+    }
+
+    [Fact]
+    public void The_file_is_git_ignored()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, ".gitignore"))) dir = Path.GetDirectoryName(dir);
+        Assert.Contains("default-credentials.json", File.ReadAllLines(Path.Combine(dir!, ".gitignore")).Select(l => l.Trim()));
     }
 }

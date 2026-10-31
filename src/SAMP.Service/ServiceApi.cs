@@ -29,14 +29,19 @@ public sealed class ServiceApi : IIpcHandler
     private readonly LoginThrottle _throttle;
     private readonly IntegrityMonitor _integrity;
     private readonly MaintenanceWindow _window;
+    private readonly InternetAccessManager? _internet;
+    private readonly TotpService? _totp;
+    private readonly BlockAlertBuffer? _alerts;
+    private readonly LogExportService? _export;
 
     public ServiceApi(UserService users, IUserStore userStore, SessionManager sessions, UnblockManager unblock, BlockRuleService rules,
         UninstallPasswordService uninstall, IAuditLog audit, DeviceLog deviceLog, ISettingsStore settings, LogMaintenance maintenance,
-        RecoveryKeyService recovery, LoginThrottle throttle, IntegrityMonitor integrity, MaintenanceWindow window)
+        RecoveryKeyService recovery, LoginThrottle throttle, IntegrityMonitor integrity, MaintenanceWindow window,
+        InternetAccessManager? internet = null, TotpService? totp = null, BlockAlertBuffer? alerts = null, LogExportService? export = null)
     {
         _users = users; _userStore = userStore; _sessions = sessions; _unblock = unblock; _rules = rules;
         _uninstall = uninstall; _audit = audit; _deviceLog = deviceLog; _settings = settings; _maintenance = maintenance;
-        _recovery = recovery; _throttle = throttle; _integrity = integrity; _window = window;
+        _recovery = recovery; _throttle = throttle; _integrity = integrity; _window = window; _internet = internet; _totp = totp; _alerts = alerts; _export = export;
         _users.UserAccessChanged += id => _sessions.RevokeAllForUser(id);
     }
 
@@ -59,6 +64,51 @@ public sealed class ServiceApi : IIpcHandler
             return Task.FromResult(IpcResponse.Fail("error", "Internal error."));
         }
     }
+
+    private LogExportService Export() => _export ?? throw new InvalidOperationException("Log export is not available in this build.");
+
+    private TotpService TotpSvc() => _totp ?? throw new InvalidOperationException("The IT unlock code is not available in this build.");
+
+    /// <summary>The password is verified here, by the service, so the unblock cannot be reached by skipping the screen's prompt.</summary>
+    private void RequirePassword(User me, Args a)
+    {
+        var password = a.OptStr("password");
+        if (string.IsNullOrEmpty(password)) throw new LoginFailure("password_required", "Re-enter your password to continue.");
+        if (_users.Authenticate(me.Username, password).Status != AuthStatus.Success) throw new LoginFailure("invalid_credentials", "Password is incorrect.");
+    }
+
+    /// <summary>
+    /// Re-authentication for unblocking. Admins: their password. Operators: their password and the IT unlock code (once it is set up on this PC).
+    /// The password is checked first, so a wrong password never uses up a code.
+    /// </summary>
+    private void Reauthenticate(User me, Session session, Args a, TotpPurpose purpose)
+    {
+        RequirePassword(me, a);
+        if (session.Role != Role.Operator) return;
+
+        if (_totp is not { IsProvisioned: true })
+        {
+            if (purpose == TotpPurpose.Internet)
+                throw new LoginFailure("totp_not_set_up", "Unblocking the internet needs the IT unlock code, which is not set up on this PC. Ask an Admin.");
+            return;   // USB: password only until the IT code has been set up
+        }
+
+        var code = a.OptStr("totp");
+        if (string.IsNullOrWhiteSpace(code)) throw new LoginFailure("totp_required", "Enter the 6-digit code from the IT Admin.");
+        var r = _totp.Verify(code.Trim(), purpose, session.UserId);
+        switch (r.Status)
+        {
+            case TotpStatus.Ok:
+                _audit.Append(session.UserId, "totp.accepted", $"{purpose}: the IT unlock code was accepted for this unblock");
+                return;
+            case TotpStatus.Replay: throw new LoginFailure("totp_used", "That code has already been used. Ask the IT Admin for the next code.");
+            case TotpStatus.Locked: throw new LoginFailure("totp_locked", $"Too many wrong codes. Try again after {r.LockedUntilUtc:HH:mm:ss} UTC.");
+            default: throw new LoginFailure("totp_invalid", "That code is wrong or has expired. Ask the IT Admin for the current code.");
+        }
+    }
+
+    private InternetAccessManager Internet() =>
+        _internet ?? throw new InvalidOperationException("Internet control is not available in this build.");
 
     private object? Dispatch(IpcRequest req)
     {
@@ -99,6 +149,23 @@ public sealed class ServiceApi : IIpcHandler
                         _throttle.RecordFailure();
                         throw new LoginFailure("invalid_credentials", "Invalid username or password.");
                 }
+            }
+
+            case "alerts.poll":
+            {
+                // Public on purpose: the popup has to work on the sign-in screen too. It only says which devices were just blocked.
+                // afterId < 0 means "I have just started: tell me where you are, but do not replay anything".
+                var after = a.OptLong("afterId") ?? -1;
+                var items = after < 0 || _alerts is null
+                    ? Array.Empty<DeviceBlockAlert>()
+                    : _alerts.Since(after).ToArray();
+                var latest = Math.Max(_alerts?.LatestId ?? 0, items.Length > 0 ? items[^1].Id : 0);
+                return new
+                {
+                    latestId = latest,
+                    alerts = items.Select(x => new { id = x.Id, timestampUtc = x.TimestampUtc, name = x.Name, className = x.ClassName,
+                                                     vendorId = x.VendorId, productId = x.ProductId, reason = x.Reason }),
+                };
             }
 
             case "status.public":
@@ -168,6 +235,47 @@ public sealed class ServiceApi : IIpcHandler
                 _users.ChangePassword(session.UserId, a.Str("current"), a.Str("new"));
                 return null;
 
+            case "internet.status":
+            {
+                var net = Internet();
+                var st = net.GetStatus();
+                return new
+                {
+                    enabled = st.Enabled,
+                    isBlocked = st.IsBlocked,
+                    expiresAtUtc = st.ExpiresAtUtc,
+                    remainingSeconds = st.Remaining?.TotalSeconds,
+                    untilReboot = st.UntilReboot,
+                    durationMinutes = net.GetDurationMinutes(),
+                    maxMinutes = net.GetMaxMinutes(),
+                };
+            }
+
+            case "internet.unblock":
+            {
+                _sessions.RequireRole(req.Token, Role.Operator);
+                var untilReboot = a.OptBool("untilReboot") ?? false;
+                if (untilReboot && session.Role != Role.Admin) throw new UnauthorizedAccessException("Only an Admin can unblock until reboot.");
+                Reauthenticate(me, session, a, TotpPurpose.Internet);
+                var s = Internet().Unblock(session.UserId, session.Role, a.OptInt("minutes"), untilReboot, operatorApproved: session.Role == Role.Operator);
+                return new { expiresAtUtc = s.UntilReboot ? (DateTime?)null : s.ExpiresAtUtc, untilReboot = s.UntilReboot };
+            }
+
+            case "internet.block":
+                // Blocking again is always safe, so an Operator needs no code for it.
+                _sessions.RequireRole(req.Token, Role.Operator);
+                Internet().BlockNow(session.UserId);
+                return null;
+
+            case "totp.status":
+            {
+                var set = _totp?.IsProvisioned ?? false;
+                return new { provisioned = set, requiredForYou = set && session.Role == Role.Operator, periodSeconds = _totp?.PeriodSeconds ?? 0 };
+            }
+
+            case "devices.recent":
+                return DeviceActivity.Recent(_deviceLog, Math.Clamp(a.OptInt("limit") ?? 300, 1, 1000));
+
             case "status":
             {
                 var st = _unblock.GetStatus();
@@ -179,14 +287,18 @@ public sealed class ServiceApi : IIpcHandler
                     durationMinutes = _unblock.GetDurationMinutes(),
                     maxMinutes = _unblock.GetMaxMinutes(),
                     integrityAlert = _integrity.IsAlerting,
+                    untilReboot = st.UntilReboot,
+                    timeZoneId = _settings.Get(SettingKeys.TimeZoneId) ?? "",
                 };
             }
 
             case "unblock":
             {
                 _sessions.RequireRole(req.Token, Role.Operator);
-                var s = _unblock.Unblock(session.UserId, session.Role, a.OptInt("minutes"));
-                return new { expiresAtUtc = s.ExpiresAtUtc };
+                if ((a.OptBool("untilReboot") ?? false) && session.Role != Role.Admin) throw new UnauthorizedAccessException("Only an Admin can unblock until reboot.");
+                Reauthenticate(me, session, a, TotpPurpose.Usb);
+                var s = _unblock.Unblock(session.UserId, session.Role, a.OptInt("minutes"), a.OptBool("untilReboot") ?? false);
+                return new { expiresAtUtc = s.UntilReboot ? (DateTime?)null : s.ExpiresAtUtc, untilReboot = s.UntilReboot };
             }
 
             case "block":
@@ -240,7 +352,35 @@ public sealed class ServiceApi : IIpcHandler
                     externalLogPath = _maintenance.ExternalPath,
                     uninstallPasswordSet = _uninstall.IsSet,
                     retentionDays = _deviceLog.RetentionDays,
+                    timeZoneId = _settings.Get(SettingKeys.TimeZoneId) ?? "",
                 };
+
+            // ---- decrypted, readable log export: Admin only (this section of the switch), password required to start ----
+            case "logs.export.start":
+                RequirePassword(me, a);
+                return new
+                {
+                    header = Export().Begin(session.Token, session.UserId, $"{me.Username} ({me.Role})",
+                        new LogExportOptions(a.OptDate("fromUtc"), a.OptDate("toUtc"), a.OptBool("includeHeartbeats") ?? false)),
+                };
+
+            case "logs.export.page":
+                return Export().Page(session.Token, a.Str("section"), a.OptLong("after") ?? 0, a.OptInt("limit"));
+
+            case "logs.export.finish":
+                return new { footer = Export().Finish(session.Token, a.OptLong("auditRecords") ?? 0, a.OptLong("deviceRecords") ?? 0, a.OptLong("skippedHeartbeats") ?? 0) };
+
+            case "settings.setRetention":
+            {
+                var days = a.Int("days");
+                if (days < LogRetention.MinDays || days > LogRetention.MaxDays)
+                    throw new ArgumentOutOfRangeException("days", $"Keep logs for between {LogRetention.MinDays} and {LogRetention.MaxDays} days.");
+                var before = _deviceLog.RetentionDays;
+                _settings.Set(SettingKeys.LogRetentionDays, days.ToString());
+                _deviceLog.RetentionDays = days;   // used by the next hourly clean-up
+                _audit.Append(session.UserId, "settings.log_retention", $"{before} -> {days} days - by {me.Username} ({me.Role})");
+                return null;
+            }
 
             case "settings.setDuration":
                 _unblock.SetDuration(session.UserId, session.Role, a.Int("minutes"), a.OptBool("applyToCurrent") ?? false);
@@ -259,8 +399,70 @@ public sealed class ServiceApi : IIpcHandler
                 return null;
             }
 
+            case "internet.settings":
+            {
+                var net = Internet();
+                return new
+                {
+                    enabled = net.IsEnabled,
+                    durationMinutes = net.GetDurationMinutes(),
+                    maxMinutes = net.GetMaxMinutes(),
+                    allowedNetworks = net.GetAllowedNetworksText(),
+                    defaultNetworks = NetworkRanges.DefaultText(),
+                    builtInNetworks = string.Join(", ", NetworkRanges.BuiltInAllowed),
+                };
+            }
+
+            case "internet.setEnabled":
+                Internet().SetEnabled(session.UserId, session.Role, a.Bool("enabled"));
+                return null;
+
+            case "internet.setDuration":
+                Internet().SetDuration(session.UserId, session.Role, a.Int("minutes"), a.OptBool("applyToCurrent") ?? false);
+                return null;
+
+            case "internet.setMax":
+                Internet().SetMaxMinutes(session.UserId, session.Role, a.Int("minutes"));
+                return null;
+
+            case "internet.setNetworks":
+                Internet().SetAllowedNetworks(session.UserId, session.Role, a.OptStr("networks"));
+                return null;
+
+            case "totp.provision":
+                RequirePassword(me, a);
+                TotpSvc().Provision(session.UserId, a.Str("secret"), a.OptInt("periodSeconds") ?? Totp.DefaultPeriodSeconds, a.OptStr("code"), "admin");
+                return null;
+
+            case "totp.clear":
+                RequirePassword(me, a);
+                TotpSvc().Clear(session.UserId);
+                return null;
+
+            case "settings.setTimeZone":
+            {
+                // Display only: timestamps are always stored in UTC. Empty = use the machine's own time zone.
+                var id = a.OptStr("id")?.Trim() ?? "";
+                if (id.Length > 0)
+                {
+                    try { TimeZoneInfo.FindSystemTimeZoneById(id); }
+                    catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException)
+                    { throw new ArgumentException("Unknown time zone."); }
+                }
+                _settings.Set(SettingKeys.TimeZoneId, id);
+                _audit.Append(session.UserId, "settings.timezone", id.Length == 0 ? "(system default)" : id);
+                return null;
+            }
+
             case "audit.query":
-                return _audit.Query(Math.Clamp(a.OptInt("limit") ?? 200, 1, 2000));
+            {
+                // The row carries the account id; the page needs a name. Resolved here, once per person.
+                var names = new Dictionary<long, string>();
+                string NameOf(long id) => names.TryGetValue(id, out var n) ? n : names[id] = _userStore.GetById(id)?.Username ?? $"user #{id}";
+                return _audit.Query(Math.Clamp(a.OptInt("limit") ?? 200, 1, 2000))
+                    .Select(e => new { e.Id, e.TimestampUtc, e.UserId, userName = e.UserId is { } id ? NameOf(id) : "System", e.Action, e.Details })
+                    .ToList();
+            }
 
             case "audit.verify":
                 return _audit.Verify();
@@ -316,6 +518,7 @@ public readonly struct Args(JsonElement? root)
     public string? OptStr(string name) => Get(name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
     public int Int(string name) => OptInt(name) ?? throw new ArgumentException($"'{name}' is required.");
     public int? OptInt(string name) => Get(name) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt32(out var i) ? i : null;
+    public long? OptLong(string name) => Get(name) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt64(out var l) ? l : null;
     public long Long(string name) => Get(name) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt64(out var l) ? l : throw new ArgumentException($"'{name}' is required.");
     public bool Bool(string name) => OptBool(name) ?? throw new ArgumentException($"'{name}' is required.");
     public bool? OptBool(string name) => Get(name) is { } v && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
@@ -334,5 +537,6 @@ public readonly struct Args(JsonElement? root)
         Value = Str("value"),
         Scope = Enum.TryParse<RuleScope>(OptStr("scope") ?? "Always", true, out var sc) ? sc : throw new ArgumentException("Unknown scope."),
         Note = OptStr("note"),
+        DontLog = OptBool("dontLog") ?? false,
     };
 }

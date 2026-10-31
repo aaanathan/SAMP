@@ -9,7 +9,7 @@ using SAMP.Usb;
 namespace SAMP.Service;
 
 /// <summary>Reconciles on start, then ticks the unblock timer every 30 s; also heartbeat and log maintenance.</summary>
-public sealed class WatchdogWorker(UnblockManager manager, DeviceLog log, LogMaintenance maintenance, IntegrityMonitor integrity, MaintenanceWindow window, ILogger<WatchdogWorker> logger)
+public sealed class WatchdogWorker(UnblockManager manager, InternetAccessManager internet, DeviceLog log, LogMaintenance maintenance, IntegrityMonitor integrity, MaintenanceWindow window, ILogger<WatchdogWorker> logger)
     : BackgroundService
 {
     public static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(30);
@@ -21,6 +21,7 @@ public sealed class WatchdogWorker(UnblockManager manager, DeviceLog log, LogMai
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         Guard("reconcile", manager.Reconcile);
+        Guard("net.reconcile", internet.Reconcile);
         Guard("service.start", () => StartupChecks.RecordStart(log));
         Guard("maintenance", maintenance.Run);
         Guard("integrity", integrity.Check);
@@ -35,6 +36,7 @@ public sealed class WatchdogWorker(UnblockManager manager, DeviceLog log, LogMai
             while (await timer.WaitForNextTickAsync(ct))
             {
                 Guard("tick", manager.Tick);
+                Guard("net.tick", internet.Tick);
                 Guard("maintenance-window", window.Tick);
                 var now = DateTime.UtcNow;
                 if (now - lastHeartbeat >= HeartbeatInterval) { Guard("heartbeat", log.Heartbeat); lastHeartbeat = now; }

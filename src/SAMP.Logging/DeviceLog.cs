@@ -79,7 +79,8 @@ public sealed class DeviceLog : IDisposable
     private long _lastSeq;
     private string _lastHash = Genesis;
 
-    public int RetentionDays { get; }
+    /// <summary>How many days of daily files are kept. Changeable at run time; applied by the next <see cref="Prune"/>.</summary>
+    public int RetentionDays { get; set; }
 
     public DeviceLog(string directory, byte[] masterKey, IClock clock, IReadOnlyList<IAnchorSink> anchors, int retentionDays = 30)
     {
@@ -175,6 +176,54 @@ public sealed class DeviceLog : IDisposable
             return result;
         }
     }
+
+    /// <summary>Newest first, only the given event types. Stops at <paramref name="limit"/> so a long history is not read in full.</summary>
+    public IReadOnlyList<DeviceLogRecord> QueryEvents(IReadOnlyCollection<string> eventTypes, int limit)
+    {
+        lock (_lock)
+        {
+            var result = new List<DeviceLogRecord>();
+            foreach (var file in ListFiles().OrderByDescending(f => f.Day))
+            {
+                foreach (var r in ReadFile(file).OrderByDescending(r => r.Seq))
+                {
+                    if (!eventTypes.Contains(r.EventType)) continue;
+                    result.Add(r);
+                    if (result.Count >= limit) return result;
+                }
+            }
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Oldest first: records with a sequence number greater than <paramref name="afterSeq"/>, across the daily files. Closed days are
+    /// not read again once their last sequence number is known, so reading the whole log page by page stays quick.
+    /// </summary>
+    public IReadOnlyList<DeviceLogRecord> After(long afterSeq, int limit)
+    {
+        lock (_lock)
+        {
+            var result = new List<DeviceLogRecord>();
+            var today = DateOnly.FromDateTime(_clock.UtcNow);
+            foreach (var file in ListFiles().OrderBy(f => f.Day))
+            {
+                var closed = file.Day < today;
+                if (closed && _closedDayLastSeq.TryGetValue(file.Day, out var last) && last <= afterSeq) continue;   // nothing newer in there
+                var records = ReadFile(file);
+                if (closed && records.Count > 0) _closedDayLastSeq[file.Day] = records.Max(r => r.Seq);
+                foreach (var r in records.OrderBy(r => r.Seq))
+                {
+                    if (r.Seq <= afterSeq) continue;
+                    result.Add(r);
+                    if (result.Count >= limit) return result;
+                }
+            }
+            return result;
+        }
+    }
+
+    private readonly Dictionary<DateOnly, long> _closedDayLastSeq = new();
 
     public DeviceLogVerifyResult Verify()
     {

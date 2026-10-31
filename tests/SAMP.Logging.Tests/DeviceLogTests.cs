@@ -31,6 +31,42 @@ public class DeviceLogTests : IDisposable
     private string FileFor(DateTime d) => Path.Combine(_dir, "logs", DeviceLog.FileName(DateOnly.FromDateTime(d)));
 
     [Fact]
+    public void After_reads_oldest_first_across_days_in_pages_without_gaps_or_repeats()
+    {
+        for (var day = 0; day < 3; day++)
+        {
+            for (var i = 0; i < 4; i++) { _log.Append("device.connected", new { day, i }); _clock.Advance(TimeSpan.FromMinutes(1)); }
+            _clock.Advance(TimeSpan.FromDays(1));
+        }
+
+        var seen = new List<long>();
+        long after = 0;
+        while (true)
+        {
+            var page = _log.After(after, 5);
+            if (page.Count == 0) break;
+            seen.AddRange(page.Select(r => r.Seq));
+            after = page[^1].Seq;
+        }
+        Assert.Equal(seen.OrderBy(x => x), seen);
+        Assert.Equal(seen.Count, seen.Distinct().Count());
+        Assert.Equal(_log.Query(null, null, 1000).Count, seen.Count);
+        Assert.Empty(_log.After(seen[^1], 5));
+    }
+
+    [Fact]
+    public void Retention_can_be_changed_at_run_time_and_the_next_prune_uses_it()
+    {
+        _log.Append("device.connected", new { n = 1 });
+        _clock.Advance(TimeSpan.FromDays(20));
+        _log.Append("device.connected", new { n = 2 });
+        _log.RetentionDays = 10;
+        _log.Prune();
+        Assert.False(File.Exists(FileFor(_clock.UtcNow.AddDays(-20))));
+        Assert.True(File.Exists(FileFor(_clock.UtcNow)));
+    }
+
+    [Fact]
     public void Records_chain_and_verify()
     {
         for (var i = 0; i < 5; i++) { _log.Append("device.connected", new { vid = "0951", n = i }); _clock.Advance(TimeSpan.FromMinutes(1)); }

@@ -12,11 +12,23 @@
 #ifndef PublishDir
   #define PublishDir "..\artifacts\publish"
 #endif
+; The shared IT-unlock secret (Base32) and its code period. build.ps1 reads them from TOTP_QR\totp-secret.txt; when absent the installer
+; simply does not provision the IT unlock code.
+#ifndef TotpSecret
+  #define TotpSecret ""
+#endif
+; Base64 of the first-run credentials JSON, from the git-ignored credentials file in the repository root (never packaged as a file). Empty = the setup screen asks.
+#ifndef AdminProvision
+  #define AdminProvision ""
+#endif
+#ifndef TotpPeriod
+  #define TotpPeriod "300"
+#endif
 
 [Setup]
 ; AppId must never change: it identifies the installation for upgrades and uninstall.
 AppId={{6B8E1F3A-52C4-4D8B-9E37-0A1D5C7F2B94}
-AppName=SAMP - USB Access Manager
+AppName=SAMP - StandAlone Machine Protector
 AppVersion={#Version}
 AppPublisher=SAMP
 DefaultDirName={autopf}\SAMP
@@ -31,8 +43,11 @@ OutputBaseFilename=SAMP-Setup-{#Version}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\src\SAMP.App\Assets\samp.ico
+WizardImageFile=wizard-large.bmp
+WizardSmallImageFile=wizard-small.bmp
 SetupLogging=yes
-UninstallDisplayName=SAMP - USB Access Manager
+UninstallDisplayName=SAMP - StandAlone Machine Protector
 UninstallDisplayIcon={app}\SAMP.exe
 ; We stop and remove our own services and UI explicitly (see PrepareToInstall), so no Restart Manager prompts.
 CloseApplications=no
@@ -42,12 +57,14 @@ RestartIfNeededByRun=no
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\SAMP"; Filename: "{app}\SAMP.exe"
+Name: "{autoprograms}\SAMP - StandAlone Machine Protector"; Filename: "{app}\SAMP.exe"; IconFilename: "{app}\SAMP.exe"
+; A second way to start at sign-in, because security software on some PCs removes entries from the Run key. Only one copy ever runs.
+Name: "{commonstartup}\SAMP"; Filename: "{app}\SAMP.exe"; Parameters: "--tray"; IconFilename: "{app}\SAMP.exe"; Comment: "SAMP - StandAlone Machine Protector"
 
 [Registry]
 ; Start the (unprivileged) UI at every logon for the tray icon and countdown.
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "SAMP"; \
-  ValueData: """{app}\SAMP.exe"""; Flags: uninsdeletevalue
+  ValueData: """{app}\SAMP.exe"" --tray"; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\SAMP.exe"; Description: "Start SAMP now"; Flags: nowait postinstall skipifsilent runasoriginaluser
@@ -63,10 +80,15 @@ const
   GuardWrong = 1;
   GuardLocked = 2;
   GuardUnreachable = 3;
+  { The shared IT-unlock secret, compiled in by build.ps1 (empty = not provisioned by this installer). }
+  TotpSecretValue = '{#TotpSecret}';
+  TotpPeriodValue = '{#TotpPeriod}';
+  AdminProvisionValue = '{#AdminProvision}';
 
 var
   PasswordPage: TInputQueryWizardPage;
   MaintenanceOpen: Boolean;      { the service accepted the uninstall password }
+  ProtectedInstall: Boolean;     { an installation exists whose service can still check the password }
 
 { ---------- helpers ---------------------------------------------------------------------------------------- }
 
@@ -166,16 +188,72 @@ begin
     ShowError('The password check failed (code ' + IntToStr(Code) + ').');
 end;
 
+{ Ends every instance of a program and waits until none is left, so its files are no longer locked. }
+procedure KillProcess(const ExeName: String);
+var
+  I: Integer;
+begin
+  for I := 1 to 20 do
+  begin
+    { taskkill exits 0 when it ended something and 128 when there is no such process (anything else: stop trying). }
+    if RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ' + ExeName) <> 0 then Break;
+    Sleep(500);
+  end;
+end;
+
 procedure StopAndRemoveServices;
 begin
-  { Disable first so the two services cannot restart each other while we stop them. }
-  Sc('config ' + MainService + ' start= disabled');
-  Sc('config ' + MonitorService + ' start= disabled');
-  RunHidden(ExpandConstant('{sys}\net.exe'), 'stop ' + MonitorService);   { net stop waits until the service has stopped }
-  RunHidden(ExpandConstant('{sys}\net.exe'), 'stop ' + MainService);
+  { The services guard each other (mutual supervision plus restart-on-failure), and their security descriptor refuses
+    "sc config", so they cannot be disabled. Deleting first works instead: a service that is marked for deletion
+    cannot be started again, so nothing can bring it back while it is stopped. }
   Sc('delete ' + MonitorService);
   Sc('delete ' + MainService);
-  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM SAMP.exe');
+  RunHidden(ExpandConstant('{sys}\net.exe'), 'stop ' + MonitorService);   { net stop waits until the service has stopped }
+  RunHidden(ExpandConstant('{sys}\net.exe'), 'stop ' + MainService);
+  { Anything still running (a leftover from an earlier failed install, a hung stop) would keep coreclr.dll and friends locked. }
+  KillProcess('SAMP.Monitor.exe');
+  KillProcess('SAMP.Service.exe');
+  KillProcess('SAMP.exe');
+end;
+
+{ Hands the shared IT-unlock secret to the service, which imports it when it starts and wipes the file. The folder is locked to
+  SYSTEM and Administrators BEFORE the secret is written, so the secret is never readable with the default ProgramData permissions.
+  If the folder cannot be locked the secret is not written at all. The secret is never logged. }
+procedure ProvisionTotpSecret;
+var
+  Dir: String;
+begin
+  if TotpSecretValue = '' then Exit;
+  Dir := ExpandConstant('{commonappdata}\SAMP.Provision');
+  if not ForceDirectories(Dir) then
+  begin
+    Log('IT unlock code: could not create ' + Dir);
+    Exit;
+  end;
+  if RunHidden(ExpandConstant('{sys}\icacls.exe'), '"' + Dir + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F') <> 0 then
+  begin
+    Log('IT unlock code: could not restrict ' + Dir + ', so the secret was NOT written.');
+    Exit;
+  end;
+  if not SaveStringToFile(Dir + '\totp-secret.txt', TotpSecretValue + #13#10 + TotpPeriodValue + #13#10, False) then
+    Log('IT unlock code: could not write the secret file.');
+end;
+
+{ Hands the default first-Admin and uninstall passwords to the service the same way (folder locked first; nothing written if it cannot be). }
+procedure ProvisionAdminDefaults;
+var
+  Dir: String;
+begin
+  if AdminProvisionValue = '' then Exit;
+  Dir := ExpandConstant('{commonappdata}\SAMP.Provision');
+  if not ForceDirectories(Dir) then Exit;
+  if RunHidden(ExpandConstant('{sys}\icacls.exe'), '"' + Dir + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F') <> 0 then
+  begin
+    Log('Default credentials: could not restrict ' + Dir + ', so they were NOT written; the setup screen will ask.');
+    Exit;
+  end;
+  if not SaveStringToFile(Dir + '\admin-provision.txt', AdminProvisionValue, False) then
+    Log('Default credentials: could not write the provisioning file.');
 end;
 
 procedure CreateService(const Name, DisplayName, Description, ExeName: String);
@@ -199,7 +277,7 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PageID = PasswordPage.ID) and (ExistingAppDir = '');
+  Result := (PageID = PasswordPage.ID) and not ProtectedInstall;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -219,8 +297,11 @@ var
 begin
   Result := True;
   Dir := ExistingAppDir;
+  { Protected only while the service that checks the password exists. After a failed upgrade the services are gone, and
+    asking for a password nobody can verify would make it impossible to retry or repair the installation. }
+  ProtectedInstall := (Dir <> '') and ServiceInstalled(MainService);
   { Silent upgrades have no password page, so take the password from /UNINSTPASSWORDFILE= or /UNINSTPASSWORD=. }
-  if (Dir <> '') and WizardSilent then
+  if ProtectedInstall and WizardSilent then
   begin
     MaintenanceOpen := BeginMaintenance(Dir + '\' + GuardExe, SilentPassword);
     Result := MaintenanceOpen;
@@ -230,21 +311,21 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if ServiceInstalled(MainService) or ServiceInstalled(MonitorService) then
+  if ServiceInstalled(MainService) and not MaintenanceOpen then
   begin
-    if not MaintenanceOpen then
-    begin
-      Result := 'SAMP is installed and protected. The uninstall password was not accepted, so it cannot be changed.';
-      Exit;
-    end;
-    StopAndRemoveServices;
+    Result := 'SAMP is installed and protected. The uninstall password was not accepted, so it cannot be changed.';
+    Exit;
   end;
+  { Also clears leftovers of an earlier failed install (a stray SAMP.Monitor.exe, a half-deleted service). }
+  StopAndRemoveServices;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
+    ProvisionAdminDefaults;
+    ProvisionTotpSecret;   { before the services start: the service imports it on start }
     CreateService(MainService, 'SAMP USB Access Service',
       'Enforces USB storage policy and the automatic re-block timer.', 'SAMP.Service.exe');
     CreateService(MonitorService, 'SAMP Device Monitor',
@@ -265,7 +346,7 @@ var
 begin
   Form := CreateCustomForm(ScaleX(400), ScaleY(165), False, True);
   try
-    Form.Caption := 'SAMP - protected uninstall';
+    Form.Caption := 'SAMP - StandAlone Machine Protector: protected uninstall';
     Form.Position := poScreenCenter;
 
     Prompt := TNewStaticText.Create(Form);
@@ -320,6 +401,13 @@ var
 begin
   Result := False;
   Guard := ExpandConstant('{app}\' + GuardExe);
+
+  { No main service means nothing is left to check the password (e.g. after a failed upgrade): allow the removal. }
+  if not ServiceInstalled(MainService) then
+  begin
+    Result := True;
+    Exit;
+  end;
 
   if UninstallSilent then
     Password := SilentPassword

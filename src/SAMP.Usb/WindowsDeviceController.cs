@@ -25,7 +25,7 @@ public sealed partial class WindowsDeviceController : IDeviceController
             var id = o["PNPDeviceID"] as string;
             if (string.IsNullOrEmpty(id)) continue;
             var d = Parse(id, o["Name"] as string, o["ClassGuid"] as string, o["CompatibleID"] as string[], o["Service"] as string,
-                o["ConfigManagerErrorCode"] is uint c && c == ConfigDisabledCode);
+                o["ConfigManagerErrorCode"] is uint c ? (int)c : 0);
             if (d != null) list.Add(d);
         }
         return list;
@@ -33,13 +33,64 @@ public sealed partial class WindowsDeviceController : IDeviceController
 
     public void SetEnabled(string instanceId, bool enabled)
     {
+        RequireSafe(instanceId);
+        RunPnputil(enabled ? "/enable-device" : "/disable-device", instanceId);
+    }
+
+    /// <summary>
+    /// A device plugged in while a device-install restriction was active is left with no driver (problem code 28). Lifting the
+    /// restriction does not make Windows try again, so the stick stays dead until it is replugged. First ask Windows to restart
+    /// the device; if it still has no driver, remove the stale device node and rescan, which installs the driver for the
+    /// device that is still plugged in.
+    /// </summary>
+    public void Revive(string instanceId)
+    {
+        RequireSafe(instanceId);
+        TryPnputil("/restart-device", instanceId);
+        if (WaitUntilWorking(instanceId, TimeSpan.FromSeconds(4))) return;
+        TryPnputil("/remove-device", instanceId);
+        RunPnputil("/scan-devices", null);
+    }
+
+    private bool WaitUntilWorking(string instanceId, TimeSpan timeout)
+    {
+        var until = DateTime.UtcNow + timeout;
+        do
+        {
+            if (ProblemCodeOf(instanceId) == 0) return true;
+            Thread.Sleep(500);
+        } while (DateTime.UtcNow < until);
+        return ProblemCodeOf(instanceId) == 0;
+    }
+
+    private static int? ProblemCodeOf(string instanceId)
+    {
+        // WQL needs backslashes doubled; the id has already passed SafeInstanceId, so it holds no quote.
+        using var searcher = new ManagementObjectSearcher(
+            $"SELECT ConfigManagerErrorCode FROM Win32_PnPEntity WHERE PNPDeviceID = '{instanceId.Replace("\\", "\\\\")}'");
+        foreach (ManagementBaseObject o in searcher.Get()) return o["ConfigManagerErrorCode"] is uint c ? (int)c : 0;
+        return null;   // the device node is gone for the moment (it is being redetected)
+    }
+
+    private static void RequireSafe(string instanceId)
+    {
         if (!SafeInstanceId().IsMatch(instanceId)) throw new ArgumentException("Unexpected characters in device instance id.", nameof(instanceId));
+    }
+
+    private static void TryPnputil(string verb, string? argument)
+    {
+        try { RunPnputil(verb, argument); }
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException) { /* best effort: the caller checks the result */ }
+    }
+
+    private static void RunPnputil(string verb, string? argument)
+    {
         var psi = new ProcessStartInfo("pnputil.exe")
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
         };
-        psi.ArgumentList.Add(enabled ? "/enable-device" : "/disable-device");
-        psi.ArgumentList.Add(instanceId);
+        psi.ArgumentList.Add(verb);
+        if (argument != null) psi.ArgumentList.Add(argument);
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("Could not start pnputil.");
         p.WaitForExit(15_000);
         if (!p.HasExited) { p.Kill(); throw new TimeoutException("pnputil timed out."); }
@@ -49,7 +100,7 @@ public sealed partial class WindowsDeviceController : IDeviceController
     }
 
     /// <summary>Parses USB\VID_xxxx&amp;PID_yyyy\SERIAL style instance ids.</summary>
-    public static DeviceInfo? Parse(string pnpId, string? name, string? classGuid, string[]? compatibleIds, string? service, bool disabled)
+    public static DeviceInfo? Parse(string pnpId, string? name, string? classGuid, string[]? compatibleIds, string? service, int problemCode)
     {
         var m = InstanceRegex().Match(pnpId);
         if (!m.Success) return null;
@@ -60,7 +111,7 @@ public sealed partial class WindowsDeviceController : IDeviceController
                    || string.Equals(service, "USBSTOR", StringComparison.OrdinalIgnoreCase)
                    || string.Equals(service, "UASPStor", StringComparison.OrdinalIgnoreCase);
         return new DeviceInfo(pnpId, m.Groups["vid"].Value.ToUpperInvariant(), m.Groups["pid"].Value.ToUpperInvariant(),
-            serial.Length == 0 ? null : serial, mass ? "08" : null, classGuid, name, mass, !disabled);
+            serial.Length == 0 ? null : serial, mass ? "08" : null, classGuid, name, mass, problemCode != ConfigDisabledCode, problemCode);
     }
 
     [GeneratedRegex(@"^USB\\VID_(?<vid>[0-9A-Fa-f]{4})&PID_(?<pid>[0-9A-Fa-f]{4})(?:&MI_[0-9A-Fa-f]{2})?\\(?<ser>.+)$")]

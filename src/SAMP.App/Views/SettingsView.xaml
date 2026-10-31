@@ -3,45 +3,89 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:app="clr-namespace:SAMP.App">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="520" HorizontalAlignment="Left">
+        <StackPanel Margin="0,0,12,0">
             <TextBlock Style="{StaticResource Heading}" Text="Settings"/>
             <TextBlock Style="{StaticResource ErrorText}" Text="{Binding ErrorMessage}"/>
             <TextBlock Style="{StaticResource InfoText}" Text="{Binding InfoMessage}"/>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <StackPanel>
 
-            <TextBlock FontWeight="SemiBold" Text="Auto-block duration"/>
-            <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Text="Applies to new unblock windows. A running window is never extended."/>
-            <StackPanel Orientation="Horizontal">
-                <TextBox Width="100" Text="{Binding DurationMinutes, UpdateSourceTrigger=PropertyChanged}"/>
-                <TextBlock Text=" minutes" Margin="4,0,12,0"/>
-                <Button Content="Save" Command="{Binding SaveDurationCommand}"/>
-            </StackPanel>
-            <CheckBox Content="Also shorten the currently running window if the new value is lower" IsChecked="{Binding ApplyToCurrent}" Margin="0,0,0,8"/>
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Maximum allowed:" Margin="0,0,8,0"/>
-                <TextBox Width="100" Text="{Binding MaxMinutes, UpdateSourceTrigger=PropertyChanged}"/>
-                <Button Content="Save maximum" Command="{Binding SaveMaxCommand}" Margin="12,4,8,4"/>
-            </StackPanel>
+            <GroupBox Header="External log location" Padding="10,6,10,4">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Text="Closed daily log files are copied here (still encrypted). Leave empty to disable. Set how long logs are kept under Log retention."/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Save location" Command="{Binding SaveExternalPathCommand}" Margin="12,4,0,8"/>
+                        <TextBox Text="{Binding ExternalLogPath, UpdateSourceTrigger=PropertyChanged}"/>
+                    </DockPanel>
+                </StackPanel>
+            </GroupBox>
 
-            <Separator Margin="0,16"/>
-            <TextBlock FontWeight="SemiBold" Text="External log location"/>
-            <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap"
-                       Text="Closed daily log files are copied here (still encrypted). Leave empty to disable. Logs are kept for 30 days."/>
-            <TextBox Text="{Binding ExternalLogPath, UpdateSourceTrigger=PropertyChanged}"/>
-            <Button Content="Save location" Command="{Binding SaveExternalPathCommand}" HorizontalAlignment="Left"/>
+            <GroupBox Header="Time zone" Padding="10,6,10,4">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Text="Time zone used to show times in the Dashboard, Audit Log and Device Log. Records are always stored in UTC, so changing this never alters the logs."/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Save time zone" Command="{Binding SaveTimeZoneCommand}" Margin="12,4,0,8"/>
+                        <ComboBox ItemsSource="{Binding TimeZones}" DisplayMemberPath="Name" SelectedValuePath="Id"
+                                  SelectedValue="{Binding SelectedTimeZoneId}"/>
+                    </DockPanel>
+                </StackPanel>
+            </GroupBox>
 
-            <Separator Margin="0,16"/>
-            <TextBlock FontWeight="SemiBold" Text="Uninstall password"/>
-            <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap"
-                       Text="Enter the current uninstall password, or – if it was forgotten – your own login password."/>
-            <TextBlock Text="Current uninstall password" Style="{StaticResource Label}"/>
-            <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding CurrentUninstallPassword, Mode=TwoWay}"/>
-            <TextBlock Text="…or your login password" Style="{StaticResource Label}"/>
-            <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding AdminLoginPassword, Mode=TwoWay}"/>
-            <TextBlock Text="New uninstall password" Style="{StaticResource Label}"/>
-            <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding NewUninstallPassword, Mode=TwoWay}"/>
-            <TextBlock Text="Confirm new uninstall password" Style="{StaticResource Label}"/>
-            <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding ConfirmUninstallPassword, Mode=TwoWay}"/>
-            <Button Content="Change uninstall password" Command="{Binding ChangeUninstallPasswordCommand}" HorizontalAlignment="Left"/>
+            <GroupBox Header="Log retention" Padding="10,6,10,4">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Text="Daily device-log files older than this are deleted (after being copied to the external location, if one is set). Applied at the next hourly clean-up. The audit log is never deleted."/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Save retention" Command="{Binding SaveRetentionCommand}" Margin="12,4,0,8"/>
+                        <TextBox Width="90" HorizontalAlignment="Left" Text="{Binding RetentionDaysInput, UpdateSourceTrigger=PropertyChanged}"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="days (7 to 3650)"/>
+                </StackPanel>
+            </GroupBox>
+
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+            <GroupBox Header="Export logs to a text file" Padding="10,6,10,4">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Text="Saves the audit log and the device log as decrypted, readable text. The file is not encrypted: keep it protected. Leave the dates empty to export everything that is kept."/>
+                    <StackPanel Orientation="Horizontal">
+                        <StackPanel Margin="0,0,12,0"><TextBlock Text="From" Style="{StaticResource Label}"/><DatePicker SelectedDate="{Binding ExportFrom}"/></StackPanel>
+                        <StackPanel><TextBlock Text="To (inclusive)" Style="{StaticResource Label}"/><DatePicker SelectedDate="{Binding ExportTo}"/></StackPanel>
+                    </StackPanel>
+                    <CheckBox Content="Include heartbeat records (one a minute)" IsChecked="{Binding ExportHeartbeats}" Margin="0,8,0,4"/>
+                    <TextBlock Text="Save to" Style="{StaticResource Label}"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse…" Click="OnBrowseExport" Margin="12,4,0,8"/>
+                        <TextBox Text="{Binding ExportPath, UpdateSourceTrigger=PropertyChanged}"/>
+                    </DockPanel>
+                    <TextBlock Text="Your password" Style="{StaticResource Label}"/>
+                    <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding ExportPassword, Mode=TwoWay}"/>
+                    <Button Content="Export logs" Command="{Binding ExportLogsCommand}" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+                </StackPanel>
+            </GroupBox>
+
+            <GroupBox Header="Uninstall password" Padding="10,6,10,4">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Text="Enter the current uninstall password, or – if it was forgotten – your own login password."/>
+                    <TextBlock Text="Current uninstall password" Style="{StaticResource Label}"/>
+                    <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding CurrentUninstallPassword, Mode=TwoWay}"/>
+                    <TextBlock Text="…or your login password" Style="{StaticResource Label}"/>
+                    <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding AdminLoginPassword, Mode=TwoWay}"/>
+                    <TextBlock Text="New uninstall password" Style="{StaticResource Label}"/>
+                    <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding NewUninstallPassword, Mode=TwoWay}"/>
+                    <TextBlock Text="Confirm new uninstall password" Style="{StaticResource Label}"/>
+                    <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding ConfirmUninstallPassword, Mode=TwoWay}"/>
+                    <Button Content="Change uninstall password" Command="{Binding ChangeUninstallPasswordCommand}" HorizontalAlignment="Left"/>
+                </StackPanel>
+            </GroupBox>
+                </StackPanel>
+            </Grid>
+
         </StackPanel>
     </ScrollViewer>
 </UserControl>

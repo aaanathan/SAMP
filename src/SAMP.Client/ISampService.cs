@@ -13,6 +13,8 @@ public interface ISampService
     /// <summary>Resets an Admin password with the recovery key; returns the replacement recovery key.</summary>
     Task<Result<string>> RecoverAsync(string recoveryKey, string username, string newPassword);
     Task<Result<bool>> IsBlockedPublicAsync();
+    /// <summary>Devices SAMP has blocked since <paramref name="afterId"/>; pass -1 on the first call to just learn the current id. Works without signing in.</summary>
+    Task<Result<BlockAlertsInfo>> GetBlockAlertsAsync(long afterId);
 
     Task<Result<LoginInfo>> LoginAsync(string username, string password);
     Task<Result<bool>> LogoutAsync();
@@ -20,8 +22,25 @@ public interface ISampService
     Task<Result<bool>> ChangePasswordAsync(string current, string @new);
 
     Task<Result<StatusInfo>> GetStatusAsync();
-    Task<Result<bool>> UnblockAsync(int? minutes);
+    /// <summary>With <paramref name="untilReboot"/> (Admin only) the window ends when the PC restarts instead of after a duration.</summary>
+    /// <summary>The service re-checks <paramref name="password"/> and, for Operators, the IT unlock code <paramref name="totp"/>.</summary>
+    Task<Result<bool>> UnblockAsync(int? minutes, bool untilReboot = false, string? password = null, string? totp = null);
     Task<Result<bool>> BlockAsync();
+
+    /// <summary>Internet block state, readable by every signed-in user; only Admins can change it.</summary>
+    Task<Result<InternetStatusInfo>> GetInternetStatusAsync();
+    /// <summary>Admins unblock with their password; Operators with their password and the IT unlock code.</summary>
+    Task<Result<bool>> UnblockInternetAsync(int? minutes, bool untilReboot = false, string? password = null, string? totp = null);
+    Task<Result<bool>> BlockInternetAsync();
+    Task<Result<TotpStatusInfo>> GetTotpStatusAsync();
+    /// <summary>Admin only. Stores the shared key after checking the code the authenticator app shows for it.</summary>
+    Task<Result<bool>> ProvisionTotpAsync(string password, string secret, int periodSeconds, string code);
+    Task<Result<bool>> ClearTotpAsync(string password);
+    Task<Result<InternetSettingsInfo>> GetInternetSettingsAsync();
+    Task<Result<bool>> SetInternetEnabledAsync(bool enabled);
+    Task<Result<bool>> SetInternetDurationAsync(int minutes, bool applyToCurrent);
+    Task<Result<bool>> SetInternetMaxAsync(int minutes);
+    Task<Result<bool>> SetInternetNetworksAsync(string networks);
 
     Task<Result<List<UserInfo>>> ListUsersAsync();
     Task<Result<UserInfo>> CreateUserAsync(string username, string displayName, string password, string role, bool mustChangePassword);
@@ -37,6 +56,8 @@ public interface ISampService
     Task<Result<bool>> SetDurationAsync(int minutes, bool applyToCurrent);
     Task<Result<bool>> SetMaxAsync(int minutes);
     Task<Result<bool>> SetExternalLogPathAsync(string path);
+    /// <summary>Display time zone for logs; empty = the machine's own zone.</summary>
+    Task<Result<bool>> SetTimeZoneAsync(string timeZoneId);
     Task<Result<bool>> ChangeUninstallPasswordAsync(string? current, string? adminPassword, string @new);
 
     Task<Result<IntegrityInfo>> GetIntegrityAsync();
@@ -45,4 +66,12 @@ public interface ISampService
     Task<Result<VerifyInfo>> VerifyAuditAsync();
     Task<Result<List<DeviceLogRow>>> QueryDeviceLogAsync(DateTime? fromUtc, DateTime? toUtc, int limit);
     Task<Result<VerifyInfo>> VerifyDeviceLogAsync();
+
+    // ---- Admin only: decrypted, readable log export (the app writes the file) and the retention setting ----
+    Task<Result<LogExportStartInfo>> StartLogExportAsync(string password, DateTime? fromUtc, DateTime? toUtc, bool includeHeartbeats);
+    Task<Result<LogExportPageInfo>> GetLogExportPageAsync(string section, long after);
+    Task<Result<LogExportFinishInfo>> FinishLogExportAsync(long auditRecords, long deviceRecords, long skippedHeartbeats);
+    Task<Result<bool>> SetLogRetentionAsync(int days);
+    /// <summary>Read-only device activity for any signed-in user, newest first.</summary>
+    Task<Result<List<DeviceEventRow>>> QueryDeviceEventsAsync(int limit);
 }

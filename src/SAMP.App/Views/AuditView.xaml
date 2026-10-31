@@ -1,7 +1,8 @@
 <UserControl x:Class="SAMP.App.Views.AuditView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:app="clr-namespace:SAMP.App">
+             xmlns:app="clr-namespace:SAMP.App"
+             xmlns:core="clr-namespace:SAMP.App.Core;assembly=SAMP.App.Core">
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <TextBlock Style="{StaticResource Heading}" Text="Audit log"/>
@@ -14,12 +15,13 @@
             </Border>
             <Button Content="Refresh" Command="{Binding LoadCommand}"/>
             <Button Content="Verify integrity" Command="{Binding VerifyCommand}"/>
+            <TextBlock Style="{StaticResource Label}" Text="{x:Static core:AppTime.Description}" Margin="12,0,0,0"/>
         </StackPanel>
         <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="#" Binding="{Binding Id}" Width="60"/>
-                <DataGridTextColumn Header="Time (UTC)" Binding="{Binding TimestampUtc, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="150"/>
-                <DataGridTextColumn Header="User" Binding="{Binding UserId}" Width="60"/>
+                <DataGridTextColumn Header="Time" Binding="{Binding TimestampUtc, Converter={x:Static app:UtcToDisplay.Instance}}" Width="150"/>
+                <DataGridTextColumn Header="User" Binding="{Binding UserName}" Width="130"/>
                 <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="170"/>
                 <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="*"/>
             </DataGrid.Columns>

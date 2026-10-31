@@ -69,6 +69,20 @@ public static class Migrator
             CreatedAtUtc TEXT NOT NULL
         );
         """,
+        // v3: unblock windows for the "block internet" feature (same shape as UnblockSessions)
+        """
+        CREATE TABLE InternetSessions (
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            UserId INTEGER NOT NULL,
+            UnblockedAtUtc TEXT NOT NULL,
+            ExpiresAtUtc TEXT NOT NULL,
+            LastSeenUtc TEXT NOT NULL,
+            EndedAtUtc TEXT NULL,
+            EndReason TEXT NULL
+        );
+        """,
+        // v4: rules can say "don't log this device"
+        "ALTER TABLE BlockRules ADD COLUMN DontLog INTEGER NOT NULL DEFAULT 0;",
     };
 
     public static void Apply(SqlCipherDatabase db, IReadOnlyList<string> migrations) => db.With(c =>

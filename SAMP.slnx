@@ -13,6 +13,9 @@
     <Project Path="src/SAMP.UninstallGuard/SAMP.UninstallGuard.csproj" />
     <Project Path="src/SAMP.Usb/SAMP.Usb.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/TotpQr/TotpQr.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SAMP.App.Tests/SAMP.App.Tests.csproj" />
     <Project Path="tests/SAMP.Data.Tests/SAMP.Data.Tests.csproj" />

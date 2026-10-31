@@ -11,26 +11,62 @@
             <TextBox Text="{Binding RecoveryKey, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="18" TextWrapping="Wrap" Padding="12"/>
             <Button Content="I have stored the recovery key" Command="{Binding AcknowledgeRecoveryCommand}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
         </StackPanel>
-        <StackPanel Width="440" Margin="0,30" Visibility="{Binding ShowRecoveryKey, Converter={x:Static app:BoolToVisibility.Inverse}}">
-            <TextBlock Style="{StaticResource Heading}" Text="Welcome – first-time setup"/>
-            <TextBlock TextWrapping="Wrap" Style="{StaticResource Label}" Margin="0,0,0,12"
-                       Text="Create the administrator account and the uninstall password. Everything is stored locally in an encrypted database. There is no password recovery by e-mail: keep both passwords safe."/>
-            <TextBlock Text="Administrator username" Style="{StaticResource Label}"/>
-            <TextBox Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"/>
-            <TextBlock Text="Display name" Style="{StaticResource Label}"/>
-            <TextBox Text="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}"/>
-            <TextBlock Text="Administrator password (min. 12 characters)" Style="{StaticResource Label}"/>
-            <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding Password, Mode=TwoWay}"/>
-            <TextBlock Text="Confirm administrator password" Style="{StaticResource Label}"/>
-            <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding ConfirmPassword, Mode=TwoWay}"/>
-            <Separator Margin="0,8"/>
-            <TextBlock Text="Uninstall password (required to remove SAMP)" Style="{StaticResource Label}"/>
-            <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding UninstallPassword, Mode=TwoWay}"/>
-            <TextBlock Text="Confirm uninstall password" Style="{StaticResource Label}"/>
-            <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding ConfirmUninstallPassword, Mode=TwoWay}"/>
-            <TextBlock Style="{StaticResource ErrorText}" Text="{Binding ErrorMessage}"/>
-            <Button Content="Complete setup" Command="{Binding CompleteCommand}" IsDefault="True" HorizontalAlignment="Left"/>
-        </StackPanel>
+        <Grid MaxWidth="760" Margin="24,20" HorizontalAlignment="Stretch" VerticalAlignment="Center" Visibility="{Binding ShowRecoveryKey, Converter={x:Static app:BoolToVisibility.Inverse}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.ColumnSpan="3">
+                <DockPanel Margin="0,0,0,6">
+                    <Image DockPanel.Dock="Left" Width="64" Height="64" Margin="0,0,14,0" Source="pack://application:,,,/Assets/samp.png"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource Heading}" Text="Welcome – first-time setup" Margin="0,0,0,0"/>
+                        <TextBlock Style="{StaticResource Label}" Text="SAMP - StandAlone Machine Protector"/>
+                    </StackPanel>
+                </DockPanel>
+                <TextBlock TextWrapping="Wrap" Style="{StaticResource Label}" Margin="0,0,0,12"
+                           Text="Create the administrator account and the uninstall password. Everything is stored locally in an encrypted database. There is no password recovery by e-mail: keep both passwords safe."/>
+            </StackPanel>
+
+            <GroupBox Grid.Row="1" Grid.Column="0" Header="Administrator account" Padding="10,6,10,0">
+                <StackPanel>
+                    <TextBlock Text="Username" Style="{StaticResource Label}"/>
+                    <TextBox Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Text="Display name" Style="{StaticResource Label}"/>
+                    <TextBox Text="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Text="Password (min. 12 characters)" Style="{StaticResource Label}"/>
+                    <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding Password, Mode=TwoWay}"/>
+                    <TextBlock Text="Confirm password" Style="{StaticResource Label}"/>
+                    <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding ConfirmPassword, Mode=TwoWay}"/>
+                    <TextBlock Style="{StaticResource ErrorText}" Margin="0,-4,0,6" Text="{Binding PasswordMismatch}"/>
+                </StackPanel>
+            </GroupBox>
+
+            <GroupBox Grid.Row="1" Grid.Column="2" Header="Uninstall password" Padding="10,6,10,0">
+                <StackPanel>
+                    <TextBlock TextWrapping="Wrap" Style="{StaticResource Label}" Margin="0,0,0,8"
+                               Text="Required to update or remove SAMP. It must be different from the administrator password."/>
+                    <TextBlock Text="Uninstall password" Style="{StaticResource Label}"/>
+                    <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding UninstallPassword, Mode=TwoWay}"/>
+                    <TextBlock Text="Confirm uninstall password" Style="{StaticResource Label}"/>
+                    <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding ConfirmUninstallPassword, Mode=TwoWay}"/>
+                    <TextBlock Style="{StaticResource ErrorText}" Margin="0,-4,0,6" Text="{Binding UninstallPasswordMismatch}"/>
+                </StackPanel>
+            </GroupBox>
+
+            <DockPanel Grid.Row="2" Grid.ColumnSpan="3" Margin="0,12,0,0">
+                <Button DockPanel.Dock="Right" Content="Complete setup" Command="{Binding CompleteCommand}" IsDefault="True" Margin="16,0,0,0"/>
+                <TextBlock Style="{StaticResource ErrorText}" Text="{Binding ErrorMessage}"/>
+            </DockPanel>
+        </Grid>
         </Grid>
     </ScrollViewer>
 </UserControl>

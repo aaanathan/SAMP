@@ -9,7 +9,7 @@ namespace SAMP.Service;
 /// Receives device events from SAMP.Monitor over the SYSTEM/Admin-only pipe. The service is the single writer of the
 /// device log, so the monitor only senses devices; this class logs them and enforces the rules on hot-plug.
 /// </summary>
-public sealed class MonitorApi(UnblockManager manager, IDeviceController devices, DeviceLog log) : IIpcHandler
+public sealed class MonitorApi(UnblockManager manager, DeviceLog log, IDeviceBlockNotifier? notifier = null) : IIpcHandler
 {
     public Task<IpcResponse> HandleAsync(IpcRequest req, CancellationToken ct)
     {
@@ -23,7 +23,8 @@ public sealed class MonitorApi(UnblockManager manager, IDeviceController devices
                 case "device.removed":
                 {
                     var d = a.Device();
-                    log.Append("device.removed", new { instanceId = d.InstanceId, vendorId = d.VendorId, productId = d.ProductId, serial = d.Serial, name = d.Name, windowsUser = a.OptStr("windowsUser") });
+                    if (manager.ShouldLog(d.ToInfo()))   // a rule can say "don't log" for this device
+                        log.Append("device.removed", new { instanceId = d.InstanceId, vendorId = d.VendorId, productId = d.ProductId, serial = d.Serial, classCode = d.ClassCode, name = d.Name, massStorage = d.MassStorage, windowsUser = a.OptStr("windowsUser") });
                     return Task.FromResult(IpcResponse.Success());
                 }
                 case "device.present":
@@ -49,23 +50,18 @@ public sealed class MonitorApi(UnblockManager manager, IDeviceController devices
     private object Arrived(MonitorDevice d, string? windowsUser, string eventType = "device.connected")
     {
         var info = d.ToInfo();
-        var eval = manager.EvaluateDevice(info);
+        var outcome = manager.HandleArrival(info);
+        var eval = outcome.Evaluation;
+        var actionError = outcome.Error;
         var st = manager.GetStatus();
-        string? actionError = null;
 
-        if (d.InstanceId != null)
-        {
-            var wantEnabled = eval.Decision == DeviceDecision.Allow;
-            if (wantEnabled != d.Enabled)
-            {
-                try { devices.SetEnabled(d.InstanceId, wantEnabled); }
-                catch (Exception e) when (e is InvalidOperationException or ArgumentException or TimeoutException)
-                {
-                    actionError = e.Message;
-                }
-            }
-        }
+        // A newly plugged-in device that is now blocked: switched off by SAMP just now, or already refused its driver by Windows.
+        // (The snapshot taken when the monitor starts is not "news".)
+        if (eventType == "device.connected" && outcome.Blocked)
+            notifier?.DeviceBlocked(info, eval.Reason);
 
+        // The alert above is a notification, not a log entry: it still appears. Only the log record is left out.
+        if (!outcome.SkipLog)
         log.Append(eventType, new
         {
             instanceId = d.InstanceId, vendorId = d.VendorId, productId = d.ProductId, serial = d.Serial,
@@ -81,7 +77,7 @@ public sealed class MonitorApi(UnblockManager manager, IDeviceController devices
 public static class MonitorArgs
 {
     public static DeviceInfo ToInfo(this MonitorDevice d) =>
-        new(d.InstanceId, d.VendorId, d.ProductId, d.Serial, d.ClassCode, d.ClassGuid, d.Name, d.MassStorage, d.Enabled);
+        new(d.InstanceId, d.VendorId, d.ProductId, d.Serial, d.ClassCode, d.ClassGuid, d.Name, d.MassStorage, d.Enabled, d.ProblemCode);
 
     public static MonitorDevice Device(this Args a) => a.Obj<MonitorDevice>("device");
 }

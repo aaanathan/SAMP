@@ -53,7 +53,7 @@ public sealed class BlockRuleService(IBlockRuleStore store, UnblockManager manag
         if (err != null) throw new ArgumentException(err);
     }
 
-    private static string Describe(BlockRule r) => $"{r.Action} {r.MatchType} {r.Value} ({r.Name}) scope={r.Scope} enabled={r.Enabled}";
+    private static string Describe(BlockRule r) => $"{r.Action} {r.MatchType} {r.Value} ({r.Name}) scope={r.Scope} enabled={r.Enabled}{(r.DontLog ? " dontLog=true" : "")}";
 
     private static void RequireAdmin(Role role)
     {

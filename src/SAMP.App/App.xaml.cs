@@ -15,6 +15,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        var options = StartupOptions.Parse(e.Args);
 
         // One UI per Windows session; a second launch just brings the first to the front.
         _single = new Mutex(true, @"Local\SAMP.App", out var created);
@@ -30,6 +31,17 @@ public partial class App : Application
         };
         _window = new MainWindow(shell);
         _tray = new TrayController(shell, ShowWindow, ExitApp);
+
+        // "Device blocked" popup, bottom-right. Shown whenever SAMP blocks a device, even on the sign-in screen.
+        // (Blocking the internet shows nothing.)
+        var blockAlerts = new BlockAlertPresenter();
+        shell.DeviceBlocked += alerts => blockAlerts.Show(alerts);
+        if (options.Alerts.Count > 0)
+        {
+            // The service started us because of these. Show them now and carry on polling from the last one.
+            shell.ContinueAlertsFrom(options.Alerts.Max(a => a.Id));
+            blockAlerts.Show(options.Alerts);
+        }
 
         // Any user input counts as activity for the idle sign-out.
         System.Windows.Input.InputManager.Current.PreProcessInput += (_, args) =>
@@ -51,7 +63,7 @@ public partial class App : Application
         timer.Start();
 
         _ = shell.InitializeAsync();
-        ShowWindow();
+        if (!options.Tray) ShowWindow();   // --tray: sit quietly in the notification area until the user opens it
     }
 
     private void ShowWindow()

@@ -3,3 +3,7 @@ obj/
 *.user
 .vs/
 artifacts/
+# the shared IT-unlock secret and its QR code: never commit
+TOTP_QR/
+# the default Admin / uninstall passwords the installer is built with: never commit, never ship
+default-credentials.json

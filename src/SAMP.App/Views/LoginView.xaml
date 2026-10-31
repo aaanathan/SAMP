@@ -3,19 +3,81 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:app="clr-namespace:SAMP.App">
     <Grid>
-        <StackPanel Width="340" VerticalAlignment="Center">
-            <TextBlock Style="{StaticResource Heading}" Text="Sign in to SAMP"/>
-            <TextBlock Text="{Binding UsbStateText}" Style="{StaticResource Label}" Margin="0,0,0,12"/>
-            <TextBlock Style="{StaticResource InfoText}" Text="{Binding DataContext.Notice, RelativeSource={RelativeSource AncestorType=Window}}"/>
-            <TextBlock Text="Username" Style="{StaticResource Label}"/>
-            <TextBox Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"/>
-            <TextBlock Text="Password" Style="{StaticResource Label}"/>
-            <PasswordBox app:PasswordBoxHelper.BoundPassword="{Binding Password, Mode=TwoWay}"/>
-            <TextBlock Style="{StaticResource ErrorText}" Text="{Binding ErrorMessage}"/>
-            <StackPanel Orientation="Horizontal">
-                <Button Content="Sign in" Command="{Binding SignInCommand}" IsDefault="True"/>
-                <Button Content="Forgot password?" Command="{Binding ForgotPasswordCommand}" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Accent}"/>
-            </StackPanel>
-        </StackPanel>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="5*" MinWidth="360"/>
+            <ColumnDefinition Width="6*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Brand panel -->
+        <Border Background="{StaticResource SidebarBackground}">
+            <Grid>
+                <!-- soft decorative circles -->
+                <Ellipse Width="360" Height="360" Fill="#14FFFFFF" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-140,-120,0,0"/>
+                <Ellipse Width="280" Height="280" Fill="#12FBBF24" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-90,-80"/>
+
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="36,0">
+                    <Image Width="150" Height="150" Source="pack://application:,,,/Assets/samp.png" HorizontalAlignment="Left"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="SAMP" Foreground="White" FontSize="46" FontWeight="Bold" Margin="0,14,0,0"/>
+                    <TextBlock Text="StandAlone Machine Protector" Foreground="#DDD6FE" FontSize="20"/>
+                    <Border Height="4" Width="64" Background="#FBBF24" CornerRadius="2" HorizontalAlignment="Left" Margin="0,16,0,18"/>
+                    <TextBlock Foreground="#EDE9FE" FontSize="15" Margin="0,0,0,8"><Run Foreground="#FBBF24" FontWeight="Bold" Text="✓  "/><Run Text="Controls USB storage access"/></TextBlock>
+                    <TextBlock Foreground="#EDE9FE" FontSize="15" Margin="0,0,0,8"><Run Foreground="#FBBF24" FontWeight="Bold" Text="✓  "/><Run Text="Automatic re-block timer"/></TextBlock>
+                    <TextBlock Foreground="#EDE9FE" FontSize="15" Margin="0,0,0,8"><Run Foreground="#FBBF24" FontWeight="Bold" Text="✓  "/><Run Text="Tamper-evident device and audit logs"/></TextBlock>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Sign-in card -->
+        <Grid Grid.Column="1">
+            <Border Width="380" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="30,28" CornerRadius="16"
+                    Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1.5">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.18" Color="#312E81"/>
+                </Border.Effect>
+                <StackPanel>
+                    <TextBlock Text="Welcome back" FontSize="28" FontWeight="Bold" Foreground="#3730A3"/>
+                    <TextBlock Text="Sign in to continue" Style="{StaticResource Label}" Margin="0,2,0,14"/>
+
+                    <!-- USB state pill: blocked = green (protected), unblocked = red (exposed) -->
+                    <Border CornerRadius="14" Padding="12,5" HorizontalAlignment="Left" Margin="0,0,0,14"
+                            Visibility="{Binding UsbStateText, Converter={x:Static app:BoolToVisibility.NotEmpty}}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#E2E8F0"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding UsbBlocked}" Value="True"><Setter Property="Background" Value="#D1FAE5"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding UsbBlocked}" Value="False"><Setter Property="Background" Value="#FEE2E2"/></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding UsbStateText}" FontWeight="SemiBold" FontSize="13">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Setter Property="Foreground" Value="#475569"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding UsbBlocked}" Value="True"><Setter Property="Foreground" Value="#047857"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding UsbBlocked}" Value="False"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+
+                    <TextBlock Style="{StaticResource InfoText}" Text="{Binding DataContext.Notice, RelativeSource={RelativeSource AncestorType=Window}}"/>
+
+                    <TextBlock Text="Username" Style="{StaticResource Label}"/>
+                    <TextBox Padding="10,9" FontSize="15" Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Text="Password" Style="{StaticResource Label}"/>
+                    <PasswordBox Padding="10,9" FontSize="15" app:PasswordBoxHelper.BoundPassword="{Binding Password, Mode=TwoWay}"/>
+                    <TextBlock Style="{StaticResource ErrorText}" Text="{Binding ErrorMessage}"/>
+
+                    <Button Content="Sign in" Command="{Binding SignInCommand}" IsDefault="True" Margin="0,6,0,4" Padding="16,11" FontSize="16" FontWeight="SemiBold"
+                            Background="{StaticResource HeaderBackground}"/>
+                    <Button Content="Forgot password?" Command="{Binding ForgotPasswordCommand}" Background="Transparent" Foreground="{StaticResource Accent}"
+                            HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

@@ -8,12 +8,17 @@
     <RootNamespace>SAMP.App</RootNamespace>
     <AssemblyName>SAMP</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\samp.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <!-- WinForms is only used for the tray icon; keep its types out of the global usings to avoid WPF name clashes. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\samp.ico" />
+    <Resource Include="Assets\samp.png" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\SAMP.Core\SAMP.Core.csproj" />

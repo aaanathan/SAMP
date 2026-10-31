@@ -32,5 +32,7 @@ public interface IAuditLog
 {
     void Append(long? userId, string action, string? details = null);
     IReadOnlyList<AuditEntry> Query(int limit);
+    /// <summary>Oldest first: entries with an id greater than <paramref name="afterId"/>, for reading the whole log page by page.</summary>
+    IReadOnlyList<AuditEntry> After(long afterId, int limit);
     AuditVerifyResult Verify();
 }

@@ -10,9 +10,13 @@ public sealed class UnblockSession
     public DateTime LastSeenUtc { get; set; }
     public DateTime? EndedAtUtc { get; set; }
     public string? EndReason { get; set; }
+
+    /// <summary>Stored as the expiry of an "until reboot" session, so no schema change is needed; the session ends when the PC restarts.</summary>
+    public static readonly DateTime UntilRebootExpiry = new(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc);
+    public bool UntilReboot => ExpiresAtUtc >= UntilRebootExpiry;
 }
 
-public sealed record UnblockStatus(bool IsBlocked, long? SessionId, DateTime? ExpiresAtUtc, TimeSpan? Remaining, long? UserId = null);
+public sealed record UnblockStatus(bool IsBlocked, long? SessionId, DateTime? ExpiresAtUtc, TimeSpan? Remaining, long? UserId = null, bool UntilReboot = false);
 
 public interface IUnblockSessionStore
 {
@@ -44,4 +48,9 @@ public interface IDeviceController
 {
     IReadOnlyList<DeviceInfo> Enumerate();
     void SetEnabled(string instanceId, bool enabled);
+    /// <summary>
+    /// Makes a device that is present but has no working driver (because a device-install restriction refused it) install its driver now
+    /// that the restriction is gone, without unplugging it.
+    /// </summary>
+    void Revive(string instanceId);
 }

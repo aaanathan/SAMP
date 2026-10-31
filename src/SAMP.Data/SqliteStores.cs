@@ -147,6 +147,15 @@ public sealed class SqliteAuditLog(SqlCipherDatabase db, IClock clock) : IAuditL
         return (IReadOnlyList<AuditEntry>)list;
     });
 
+    public IReadOnlyList<AuditEntry> After(long afterId, int limit) => db.With(c =>
+    {
+        var list = new List<AuditEntry>();
+        using var cmd = c.Cmd("SELECT Id, TimestampUtc, UserId, Action, Details, PrevHash, Hash FROM AuditLog WHERE Id > $a ORDER BY Id ASC LIMIT $n;", ("$a", afterId), ("$n", limit));
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(Map(r));
+        return (IReadOnlyList<AuditEntry>)list;
+    });
+
     public AuditVerifyResult Verify() => db.With(c =>
     {
         using var cmd = c.Cmd("SELECT Id, TimestampUtc, UserId, Action, Details, PrevHash, Hash FROM AuditLog ORDER BY Id ASC;");

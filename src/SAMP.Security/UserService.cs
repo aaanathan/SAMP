@@ -32,10 +32,10 @@ public sealed class UserService
     }
 
     /// <summary>First-run setup. Allowed only while no users exist.</summary>
-    public User CreateInitialAdmin(string username, string displayName, string password)
+    public User CreateInitialAdmin(string username, string displayName, string password, bool mustChange = false)
     {
         if (_users.List().Count > 0) throw new InvalidOperationException("Setup has already been completed.");
-        return Create(null, username, displayName, password, Role.Admin, mustChange: false);
+        return Create(null, username, displayName, password, Role.Admin, mustChange);
     }
 
     public User CreateUser(long actingUserId, string username, string displayName, string password, Role role, bool mustChangePassword = true)
