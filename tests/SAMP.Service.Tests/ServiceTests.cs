@@ -988,11 +988,13 @@ public class ItUnlockCodeApiTests : IDisposable
     }
 
     [Fact]
-    public void An_operator_cannot_unblock_the_internet_until_the_code_is_set_up()
+    public void An_operator_can_unblock_and_block_the_internet_with_just_a_password_until_the_code_is_set_up()
     {
         var (admin, op) = Tokens();
         _a.Call("internet.setEnabled", admin, new { enabled = true });
-        Assert.Equal("totp_not_set_up", _a.Call("internet.unblock", op, _a.Pwd).Code);
+        Assert.True(_a.Call("internet.unblock", op, _a.Pwd).Ok);
+        Assert.False(_a.NetBlocker.Blocked);
+        Assert.True(_a.Call("internet.block", op).Ok);
         Assert.True(_a.NetBlocker.Blocked);
     }
 

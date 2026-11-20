@@ -39,6 +39,7 @@ public sealed class WatchdogWorker(UnblockManager manager, InternetAccessManager
                 Guard("net.tick", internet.Tick);
                 Guard("maintenance-window", window.Tick);
                 var now = DateTime.UtcNow;
+                MemoryTrim.TryTrim();   // rate-limited: hands unused memory back to Windows every few minutes
                 if (now - lastHeartbeat >= HeartbeatInterval) { Guard("heartbeat", log.Heartbeat); lastHeartbeat = now; }
                 if (now - lastMaintenance >= MaintenanceInterval) { Guard("maintenance", maintenance.Run); Guard("integrity", integrity.Check); lastMaintenance = now; }
                 if (OperatingSystem.IsWindows() && now - lastPartner >= PartnerCheckInterval) { Guard("supervise", SuperviseMonitor); lastPartner = now; }

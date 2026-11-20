@@ -340,12 +340,11 @@ public class UnblockManagerTests : IDisposable
     }
 
     [Fact]
-    public void Operator_cannot_exceed_configured_duration_but_may_choose_shorter()
+    public void Operator_always_gets_the_configured_duration_and_cannot_choose_another()
     {
         var op = _e.UserService.CreateUser(_admin.Id, "oper", "Op", TestEnv.StrongPassword, Role.Operator);
-        Assert.Throws<ArgumentOutOfRangeException>(() => _m.Unblock(op.Id, Role.Operator, 121));
-        var s = _m.Unblock(op.Id, Role.Operator, 15);
-        Assert.Equal(TimeSpan.FromMinutes(15), s.ExpiresAtUtc - s.UnblockedAtUtc);
+        var s = _m.Unblock(op.Id, Role.Operator, 15);   // the request is ignored: the duration is read-only for non-Admins
+        Assert.Equal(TimeSpan.FromMinutes(_m.GetDurationMinutes()), s.ExpiresAtUtc - s.UnblockedAtUtc);
         Assert.Throws<UnauthorizedAccessException>(() => _m.Unblock(op.Id, Role.Viewer));
     }
 
@@ -752,6 +751,39 @@ public class WindowsDeviceStateTests
     private static readonly string[] RealCompat = [@"USB\COMPAT_VID_0781&Class_08&SubClass_06&Prot_50", @"USB\COMPAT_VID_0781&Class_08&SubClass_06", @"USB\COMPAT_VID_0781&Class_08", @"USB\Class_08&SubClass_06&Prot_50", @"USB\Class_08&SubClass_06", @"USB\Class_08"];
 
     [Fact]
+    public void Interface_entries_of_a_composite_device_take_the_serial_of_the_device_so_a_serial_rule_covers_them()
+    {
+        var parent = new DeviceInfo(@"USB\VID_046D&PID_C52B\SER123", "046D", "C52B", "SER123", null, null, "Receiver", false);
+        var kbd    = new DeviceInfo(@"USB\VID_046D&PID_C52B&MI_00&1&0&0000", "046D", "C52B", null, "03", null, "Keyboard", false);
+        var other  = new DeviceInfo(@"USB\VID_1111&PID_2222&MI_00&2&0&0000", "1111", "2222", null, null, null, "Other", false);
+
+        var list = WindowsDeviceController.InheritSerials([parent, kbd, other]);
+
+        Assert.Equal("SER123", list[1].Serial);   // same vendor/product, one known serial
+        Assert.Null(list[2].Serial);              // nothing known for this one: left alone
+        var rule = new BlockRule { Name = "quiet", Enabled = true, Action = RuleAction.Allow, MatchType = BlockMatchType.Serial, Value = "046D:C52B:SER123", DontLog = true };
+        Assert.True(RuleEvaluator.ShouldSkipLog(list[0], [rule], globalBlocked: true));
+        Assert.True(RuleEvaluator.ShouldSkipLog(list[1], [rule], globalBlocked: true));   // the interface entry is no longer logged either
+    }
+
+    [Fact]
+    public void Two_different_serials_for_the_same_model_are_ambiguous_so_interfaces_are_not_guessed()
+    {
+        var a = new DeviceInfo(@"USB\VID_046D&PID_C52B\A", "046D", "C52B", "A", null, null, "R1", false);
+        var b = new DeviceInfo(@"USB\VID_046D&PID_C52B\B", "046D", "C52B", "B", null, null, "R2", false);
+        var mi = new DeviceInfo(@"USB\VID_046D&PID_C52B&MI_00&1&0&0000", "046D", "C52B", null, "03", null, "Keyboard", false);
+        Assert.Null(WindowsDeviceController.InheritSerials([a, b, mi])[2].Serial);
+    }
+
+    [Theory]
+    [InlineData(@"USB\VID_046D&PID_C52B&MI_00\7&1&0&0000", new[] { @"USB\Class_03&SubClass_01&Prot_01", @"USB\Class_03&SubClass_01", @"USB\Class_03" }, null, "03")]   // keyboard interface
+    [InlineData(@"USB\VID_05E3&PID_0610\5&2&0&1", new[] { @"USB\DevClass_09&SubClass_00&Prot_01", @"USB\DevClass_09" }, null, "09")]                                    // hub
+    [InlineData(@"USB\VID_1234&PID_0001\ABC", new[] { @"USB\DevClass_00&SubClass_00&Prot_00", @"USB\DevClass_00", @"USB\COMPOSITE" }, "{36FC9E60-C465-11CF-8056-444553540000}", "09")]   // composite parent: falls back to the setup class
+    [InlineData(@"USB\VID_1234&PID_0002\ABC", null, "{4D36E97B-E325-11CE-BFC1-08002BE10318}", null)]                                                                     // genuinely unknown
+    public void The_usb_class_is_read_from_the_compatible_ids_then_the_setup_class(string id, string[]? compat, string? guid, string? expected)
+        => Assert.Equal(expected, WindowsDeviceController.Parse(id, "Dev", guid, compat, "", 0)!.ClassCode);
+
+    [Fact]
     public void A_stick_with_no_driver_is_recognised_as_mass_storage_and_as_needing_a_driver_not_as_disabled()
     {
         var d = WindowsDeviceController.Parse(RealId, " SanDisk 3.2Gen1", null, RealCompat, service: "", problemCode: 28)!;
@@ -962,6 +994,7 @@ public class AuditNamesTheUserTests : IDisposable
     [Fact]
     public void An_unblock_records_the_account_and_names_the_user_and_role_in_the_details()
     {
+        _usb.SetDuration(_admin.Id, Role.Admin, 30);
         _usb.Unblock(OperatorId, Role.Operator, 30);
         var e = Last("usb.unblock");
         Assert.Equal(OperatorId, e.UserId);
@@ -992,6 +1025,7 @@ public class AuditNamesTheUserTests : IDisposable
     [Fact]
     public void The_automatic_block_has_no_user_but_says_who_had_opened_the_window()
     {
+        _usb.SetDuration(_admin.Id, Role.Admin, 30);
         _usb.Unblock(OperatorId, Role.Operator, 30);
         _e.Clock.Advance(TimeSpan.FromMinutes(31));
         _usb.Tick();

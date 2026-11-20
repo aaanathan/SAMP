@@ -1,8 +1,8 @@
 # Builds artifacts\SAMP-Setup-<version>.exe (Inno Setup) on Windows.
 # Requires: .NET 8 SDK and Inno Setup 6.4+ (https://jrsoftware.org/isdl.php).
-# Usage: .\installer\build.ps1 [-Version 1.0.0] [-Iscc "C:\path\to\ISCC.exe"]
+# Usage: .\installer\build.ps1 [-Version 1.1.0] [-Iscc "C:\path\to\ISCC.exe"]
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.1.0",
     [string]$Iscc = "",
     # The shared IT-unlock secret created by tools/TotpQr. Defaults to TOTP_QR\totp-secret.txt in the repository root.
     [string]$TotpSecretFile = ""
@@ -30,7 +30,44 @@ foreach ($p in "SAMP.Service","SAMP.Monitor","SAMP.App","SAMP.UninstallGuard") {
     if ($LASTEXITCODE) { throw "publish $p failed" }
 }
 
-$isccArgs = @("/DVersion=$Version", "/DPublishDir=$publish")
+# The repair package: the same files as the installer, zipped, plus the repair tool. The installer drops it into the hidden folder
+# C:\ProgramData\SAMP.Repair so a deleted or damaged program folder can be put back without the installer.
+$repairPkg = Join-Path $root "artifacts\repair-pkg"
+if (Test-Path $repairPkg) { Remove-Item $repairPkg -Recurse -Force }
+New-Item -ItemType Directory -Force $repairPkg | Out-Null
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zipPath = Join-Path $repairPkg "payload.zip"
+[System.IO.Compression.ZipFile]::CreateFromDirectory($publish, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+(Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower() | Set-Content -Path (Join-Path $repairPkg "payload.sha256") -Encoding ascii
+Copy-Item (Join-Path $root "installer\repair\Repair-SAMP.ps1") $repairPkg
+Copy-Item (Join-Path $root "installer\repair\Repair-SAMP.cmd") $repairPkg
+Write-Host ("Repair package: {0:N0} MB" -f ((Get-Item $zipPath).Length / 1MB))
+
+# The stand-alone repair program: one self-contained exe (no .NET, PowerShell or installer needed). It goes into the hidden repair
+# folder with the package, and is also left in artifacts\SAMP.Repair together with payload.zip so it can be copied to a broken PC.
+$repairExeDir = Join-Path $root "artifacts\SAMP.Repair"
+# Empty it instead of deleting the folder: an Explorer or console window left open in it would make the delete fail.
+if (Test-Path $repairExeDir) { Get-ChildItem $repairExeDir -Force | Remove-Item -Recurse -Force } else { New-Item -ItemType Directory -Force $repairExeDir | Out-Null }
+Write-Host "== publish SAMP.Repair"
+dotnet publish (Join-Path $root "src\SAMP.Repair\SAMP.Repair.csproj") -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+    -p:DebugType=none -p:DebugSymbols=false -o $repairExeDir
+if ($LASTEXITCODE) { throw "publish SAMP.Repair failed" }
+Copy-Item (Join-Path $repairExeDir "SAMP.Repair.exe") $repairPkg
+foreach ($f in "payload.zip","payload.sha256") { Copy-Item (Join-Path $repairPkg $f) $repairExeDir }
+Write-Host ("Stand-alone repair: {0} ({1:N0} MB)" -f (Join-Path $repairExeDir "SAMP.Repair.exe"), ((Get-Item (Join-Path $repairExeDir "SAMP.Repair.exe")).Length / 1MB))
+
+# The forced-removal tool for IT: one self-contained exe, deliberately NOT part of the installer (it skips the uninstall password).
+$cleanupDir = Join-Path $root "artifacts\SAMP.Cleanup"
+if (Test-Path $cleanupDir) { Get-ChildItem $cleanupDir -Force | Remove-Item -Recurse -Force } else { New-Item -ItemType Directory -Force $cleanupDir | Out-Null }
+Write-Host "== publish SAMP.Cleanup"
+dotnet publish (Join-Path $root "src\SAMP.Cleanup\SAMP.Cleanup.csproj") -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+    -p:DebugType=none -p:DebugSymbols=false -o $cleanupDir
+if ($LASTEXITCODE) { throw "publish SAMP.Cleanup failed" }
+Write-Host ("Forced removal tool: {0} ({1:N0} MB) - keep it with IT, it is not in the installer." -f (Join-Path $cleanupDir "SAMP.Cleanup.exe"), ((Get-Item (Join-Path $cleanupDir "SAMP.Cleanup.exe")).Length / 1MB))
+
+$isccArgs = @("/DVersion=$Version", "/DPublishDir=$publish", "/DRepairDir=$repairPkg")
 if (-not $TotpSecretFile) { $TotpSecretFile = Join-Path $root "TOTP_QR\totp-secret.txt" }
 if (Test-Path $TotpSecretFile) {
     $lines = @(Get-Content $TotpSecretFile | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") })

@@ -15,6 +15,7 @@ public interface ISampService
     Task<Result<bool>> IsBlockedPublicAsync();
     /// <summary>Devices SAMP has blocked since <paramref name="afterId"/>; pass -1 on the first call to just learn the current id. Works without signing in.</summary>
     Task<Result<BlockAlertsInfo>> GetBlockAlertsAsync(long afterId);
+    Task<Result<NetNoticesInfo>> GetNetNoticesAsync(long afterId);
 
     Task<Result<LoginInfo>> LoginAsync(string username, string password);
     Task<Result<bool>> LogoutAsync();
@@ -33,6 +34,7 @@ public interface ISampService
     Task<Result<bool>> UnblockInternetAsync(int? minutes, bool untilReboot = false, string? password = null, string? totp = null);
     Task<Result<bool>> BlockInternetAsync();
     Task<Result<TotpStatusInfo>> GetTotpStatusAsync();
+    Task<Result<SystemLoadInfo>> GetSystemLoadAsync();
     /// <summary>Admin only. Stores the shared key after checking the code the authenticator app shows for it.</summary>
     Task<Result<bool>> ProvisionTotpAsync(string password, string secret, int periodSeconds, string code);
     Task<Result<bool>> ClearTotpAsync(string password);
@@ -72,6 +74,7 @@ public interface ISampService
     Task<Result<LogExportPageInfo>> GetLogExportPageAsync(string section, long after);
     Task<Result<LogExportFinishInfo>> FinishLogExportAsync(long auditRecords, long deviceRecords, long skippedHeartbeats);
     Task<Result<bool>> SetLogRetentionAsync(int days);
+    Task<Result<bool>> SetStealthModeAsync(bool enabled);
     /// <summary>Read-only device activity for any signed-in user, newest first.</summary>
     Task<Result<List<DeviceEventRow>>> QueryDeviceEventsAsync(int limit);
 }

@@ -45,7 +45,7 @@ public sealed partial class PolicyViewModel(ISampService svc, DashboardViewModel
         if (string.IsNullOrEmpty(TotpPassword)) { ErrorMessage = "Re-enter your password to remove the IT unlock code."; return; }
         var pw = TotpPassword;
         TotpPassword = "";
-        if (await RunAsync(() => svc.ClearTotpAsync(pw), _ => { }, "IT unlock code removed. Operators unblock USB with their password only; the internet is Admin-only again."))
+        if (await RunAsync(() => svc.ClearTotpAsync(pw), _ => { }, "IT unlock code removed. Operators unblock USB with their password only for USB and the internet."))
             await Dashboard.RefreshAsync();
     }
 

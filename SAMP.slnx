@@ -2,12 +2,14 @@
   <Folder Name="/src/">
     <Project Path="src/SAMP.App.Core/SAMP.App.Core.csproj" />
     <Project Path="src/SAMP.App/SAMP.App.csproj" />
+    <Project Path="src/SAMP.Cleanup/SAMP.Cleanup.csproj" />
     <Project Path="src/SAMP.Client/SAMP.Client.csproj" />
     <Project Path="src/SAMP.Core/SAMP.Core.csproj" />
     <Project Path="src/SAMP.Data/SAMP.Data.csproj" />
     <Project Path="src/SAMP.Ipc/SAMP.Ipc.csproj" />
     <Project Path="src/SAMP.Logging/SAMP.Logging.csproj" />
     <Project Path="src/SAMP.Monitor/SAMP.Monitor.csproj" />
+    <Project Path="src/SAMP.Repair/SAMP.Repair.csproj" />
     <Project Path="src/SAMP.Security/SAMP.Security.csproj" />
     <Project Path="src/SAMP.Service/SAMP.Service.csproj" />
     <Project Path="src/SAMP.UninstallGuard/SAMP.UninstallGuard.csproj" />

@@ -102,6 +102,52 @@ public class InnoScriptTests
     }
 
     [Fact]
+    public void The_installer_has_no_repair_shortcut_around_the_password()
+    {
+        Assert.DoesNotContain("RepairMode", _iss);   // repair is a separate tool, not a way to skip the password page
+    }
+
+    [Fact]
+    public void The_repair_tool_is_installed_to_a_hidden_folder_only_Administrators_and_SYSTEM_can_use()
+    {
+        Assert.Contains(@"DestDir: ""{commonappdata}\SAMP.Repair""", _iss);
+        var lockFolder = Section("procedure LockRepairFolder");
+        Assert.Contains("*S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F", lockFolder);   // SYSTEM + Administrators only
+        Assert.Contains("/inheritance:r", lockFolder);
+        Assert.Contains("+h +s", lockFolder);                                          // hidden + system
+        Assert.Contains("unins000.exe", Section("procedure KeepUninstallerCopy"));
+        // a password-checked uninstall removes it again
+        Assert.Contains(@"RemoveDataFolder(ExpandConstant('{commonappdata}\SAMP.Repair'))", _iss);
+    }
+
+    [Fact]
+    public void The_repair_script_only_adds_missing_files_and_never_touches_the_data_or_a_running_service()
+    {
+        var ps = Read("Repair-SAMP.ps1");
+        Assert.Contains("(-not (Test-Path -LiteralPath $dest))", ps);       // copies only when the target is missing
+        Assert.DoesNotContain("Copy-Item -LiteralPath $_.FullName -Destination $dest -Force", ps);
+        Assert.Contains("nothing to repair", ps);                           // a running, intact install is left to the password-protected installer
+        Assert.DoesNotContain(@"ProgramData\SAMP\", ps);                    // never names the data folder as a target
+        Assert.Contains("IsInRole", ps);                                    // checks for administrator first
+        Assert.Contains("{6B8E1F3A-52C4-4D8B-9E37-0A1D5C7F2B94}", ps);       // same AppId as the installer
+    }
+
+    [Fact]
+    public void A_removal_that_is_waiting_for_a_restart_is_explained_not_reported_as_a_password_problem()
+    {
+        var init = Section("function InitializeSetup");
+        Assert.Contains("ServicePendingRemoval(MainService)", init);
+        Assert.Contains("Restart this PC", init);
+        Assert.Contains("DeleteFlag", _iss);
+        // pending-removal is checked before any password logic
+        Assert.True(init.IndexOf("ServicePendingRemoval", StringComparison.Ordinal) < init.IndexOf("BeginMaintenance", StringComparison.Ordinal));
+        // a registered service with no uninstall entry is a half-removed install, and says so
+        var prepare = Section("function PrepareToInstall");
+        Assert.Contains("if FreshInstall then", prepare);
+        Assert.Contains("SAMP.Cleanup.exe", prepare);
+    }
+
+    [Fact]
     public void A_failed_upgrade_that_removed_the_service_can_be_retried_and_uninstalled_without_a_password()
     {
         // Otherwise the half-finished install could never be repaired: there is no service left to verify the password.
@@ -242,5 +288,31 @@ public class DefaultCredentialsPackagingTests
         var dir = AppContext.BaseDirectory;
         while (dir != null && !File.Exists(Path.Combine(dir, ".gitignore"))) dir = Path.GetDirectoryName(dir);
         Assert.Contains("default-credentials.json", File.ReadAllLines(Path.Combine(dir!, ".gitignore")).Select(l => l.Trim()));
+    }
+}
+
+public class UninstallDataRemovalTests
+{
+    private static string Iss => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "SAMP.iss"));
+
+    [Fact]
+    public void Uninstall_removes_the_data_folders_so_a_reinstall_starts_clean()
+    {
+        var step = Iss[Iss.IndexOf("procedure CurUninstallStepChanged", StringComparison.Ordinal)..];
+        Assert.Contains("usPostUninstall", step);
+        foreach (var folder in new[] { @"{commonappdata}\SAMP'", @"{commonappdata}\SAMP.Anchor'", @"{commonappdata}\SAMP.Provision'" })
+            Assert.Contains("RemoveDataFolder(ExpandConstant('" + folder, step);
+    }
+
+    [Fact]
+    public void An_upgrade_never_removes_data_and_a_fresh_install_clears_leftovers_before_the_services_start()
+    {
+        var install = Iss[Iss.IndexOf("procedure CurStepChanged", StringComparison.Ordinal)..Iss.IndexOf("procedure CurUninstallStepChanged", StringComparison.Ordinal)];
+        var guard = install.IndexOf("if FreshInstall then", StringComparison.Ordinal);
+        Assert.True(guard >= 0);
+        Assert.True(guard < install.IndexOf("RemoveDataFolder", StringComparison.Ordinal));
+        Assert.True(install.LastIndexOf("RemoveDataFolder", StringComparison.Ordinal) < install.IndexOf("CreateService(MainService", StringComparison.Ordinal));
+        Assert.True(install.LastIndexOf("RemoveDataFolder", StringComparison.Ordinal) < install.IndexOf("ProvisionAdminDefaults", StringComparison.Ordinal));
+        Assert.Contains("FreshInstall := Dir = ''", Iss);
     }
 }

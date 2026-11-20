@@ -4,7 +4,7 @@ Produces a single setup program, `artifacts\SAMP-Setup-<version>.exe`, with the 
 uninstall from Settings > Apps) built with **Inno Setup 6.4+**.
 
 ```powershell
-.\installer\build.ps1 -Version 1.0.0        # Windows, needs the .NET 8 SDK and Inno Setup 6.4+
+.\installer\build.ps1 -Version 1.1.0        # Windows, needs the .NET 8 SDK and Inno Setup 6.4+
 ```
 
 > **Unverified.** `SAMP.iss` has been checked only by static tests (`tests/SAMP.Installer.Tests`); Inno Setup is
@@ -36,7 +36,7 @@ First installs have no password step. **Upgrades and reinstalls over an existing
 
 ### Silent installs / uninstalls
 ```bat
-SAMP-Setup-1.0.0.exe /VERYSILENT /UNINSTPASSWORDFILE=C:\secure\pw.txt
+SAMP-Setup-1.1.0.exe /VERYSILENT /UNINSTPASSWORDFILE=C:\secure\pw.txt
 "%ProgramFiles%\SAMP\unins000.exe" /VERYSILENT /UNINSTPASSWORDFILE=C:\secure\pw.txt
 ```
 `/UNINSTPASSWORD=<pw>` also works but is visible in the process list; prefer the file (first line = password).
@@ -46,8 +46,22 @@ SAMP-Setup-1.0.0.exe /VERYSILENT /UNINSTPASSWORDFILE=C:\secure\pw.txt
   offline can still defeat any user-mode protection. The tamper log, anchors and integrity alerts make it visible; for
   stronger guarantees add BitLocker + BIOS password, AppLocker/WDAC or an EDR tamper policy. Sign your releases.
 * During the 15-minute maintenance window an administrator can stop the services (that is its purpose).
-* If the installation is damaged so the guard or service is gone, the password cannot be verified and setup refuses.
-  Delete the old install by hand (administrator), then install fresh; the encrypted data cannot be reused elsewhere.
+* If the installation is damaged so the guard or service is gone, setup cannot verify the password and refuses. Use the
+  repair tool (below) instead; it does not touch the installer's password rules.
+
+## Repair tool (damaged or deleted program folder)
+Every install leaves a hidden, Administrators/SYSTEM-only folder `C:\ProgramData\SAMP.Repair` holding the program files
+(`payload.zip`, with a SHA-256 in `payload.sha256`), a copy of the uninstaller and `Repair-SAMP.cmd`. To repair, open that
+folder (type the path in Explorer's address bar; it is hidden) and run **Repair-SAMP.cmd** as administrator.
+* A stand-alone **SAMP.Repair.exe** (self-contained, no PowerShell needed) sits in the same folder and does the same job; it is also
+  built to `artifacts\SAMP.Repair\` together with `payload.zip`, so the two files can be copied to a broken PC and run from anywhere
+  (it looks for `payload.zip` beside itself, then in the hidden folder). It asks for administrator rights on start.
+  Options: `--payload <zip>`, `--app-dir <folder>`, `--no-pause`.
+* It puts back only files that are MISSING (it never overwrites a file that exists), re-registers the two services if they
+  are missing or point at missing files, restores the sign-in start entry and starts the services.
+* It never touches `C:\ProgramData\SAMP` (accounts, uninstall password, logs), so the password protection comes back as it was.
+* If the service program is present and running it does nothing (use the installer's password-protected upgrade instead).
+* The folder is removed by a password-checked uninstall. A fresh install re-creates it.
 
 ## First-install checklist (clean Windows 10 and 11 VMs)
 1. Run `SAMP-Setup-<v>.exe` as administrator; both services are Running/Automatic. Launch SAMP: first-run setup (Admin, uninstall password, recovery key).
@@ -58,3 +72,17 @@ SAMP-Setup-1.0.0.exe /VERYSILENT /UNINSTPASSWORDFILE=C:\secure\pw.txt
 6. Silent uninstall without a password fails; with `/UNINSTPASSWORDFILE` succeeds.
 7. Reboot during an unblock window: the window resumes with the remaining time and ends on schedule.
 8. Device Log > Verify integrity passes; a standard user cannot open `%ProgramData%\SAMP`.
+
+## Forced removal tool (last resort, IT only)
+`artifacts\SAMP.Cleanup\SAMP.Cleanup.exe` removes SAMP completely when the normal uninstall cannot run (damaged install, missing
+helper, services that will not stop). **It does not ask for the uninstall password and is deliberately not part of the installer** -
+keep it with IT. Run it as administrator (Windows asks); it asks you to type `REMOVE` first.
+1. Deletes the two services and ends all SAMP programs, as SYSTEM (the services' lock-down only allows SYSTEM).
+2. Takes the USB and internet restrictions off the PC (device policy, firewall rule, re-enables disabled devices).
+3. Deletes the program folder and, unless `--keep-data`, `C:\ProgramData\SAMP`, `SAMP.Anchor`, `SAMP.Provision`, `SAMP.Repair`;
+   files that are still locked are queued for deletion at the next restart.
+4. Removes the uninstall entry, sign-in start entry, shortcuts, event-log source and leftover service keys, then lists anything left.
+
+Options: `--yes` (no prompt), `--keep-data`, `--force` (also remove a healthy, running install - otherwise it refuses and points
+to the real uninstaller), `--app-dir <folder>`, `--no-pause`. Log: `%TEMP%\samp-cleanup.log`. Exit code 0 = fully removed,
+1 = something left (restart and run again), 2 = refused. It will not delete a drive root, a Windows folder or any folder that is not SAMP's.

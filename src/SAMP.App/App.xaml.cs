@@ -62,6 +62,11 @@ public partial class App : Application
         timer.Tick += async (_, _) => await shell.TickAsync();
         timer.Start();
 
+        // While the window is hidden (tray), hand unused memory back to Windows now and then (rate-limited inside).
+        var trim = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        trim.Tick += (_, _) => { if (_window is { IsVisible: false }) MemoryTrim.TryTrim(); };
+        trim.Start();
+
         _ = shell.InitializeAsync();
         if (!options.Tray) ShowWindow();   // --tray: sit quietly in the notification area until the user opens it
     }

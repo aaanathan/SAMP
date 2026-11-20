@@ -32,16 +32,17 @@ public sealed class ServiceApi : IIpcHandler
     private readonly InternetAccessManager? _internet;
     private readonly TotpService? _totp;
     private readonly BlockAlertBuffer? _alerts;
+    private readonly NetNoticeBuffer? _notices;
     private readonly LogExportService? _export;
 
     public ServiceApi(UserService users, IUserStore userStore, SessionManager sessions, UnblockManager unblock, BlockRuleService rules,
         UninstallPasswordService uninstall, IAuditLog audit, DeviceLog deviceLog, ISettingsStore settings, LogMaintenance maintenance,
         RecoveryKeyService recovery, LoginThrottle throttle, IntegrityMonitor integrity, MaintenanceWindow window,
-        InternetAccessManager? internet = null, TotpService? totp = null, BlockAlertBuffer? alerts = null, LogExportService? export = null)
+        InternetAccessManager? internet = null, TotpService? totp = null, BlockAlertBuffer? alerts = null, LogExportService? export = null, NetNoticeBuffer? notices = null)
     {
         _users = users; _userStore = userStore; _sessions = sessions; _unblock = unblock; _rules = rules;
         _uninstall = uninstall; _audit = audit; _deviceLog = deviceLog; _settings = settings; _maintenance = maintenance;
-        _recovery = recovery; _throttle = throttle; _integrity = integrity; _window = window; _internet = internet; _totp = totp; _alerts = alerts; _export = export;
+        _recovery = recovery; _throttle = throttle; _integrity = integrity; _window = window; _internet = internet; _totp = totp; _alerts = alerts; _export = export; _notices = notices;
         _users.UserAccessChanged += id => _sessions.RevokeAllForUser(id);
     }
 
@@ -87,11 +88,7 @@ public sealed class ServiceApi : IIpcHandler
         if (session.Role != Role.Operator) return;
 
         if (_totp is not { IsProvisioned: true })
-        {
-            if (purpose == TotpPurpose.Internet)
-                throw new LoginFailure("totp_not_set_up", "Unblocking the internet needs the IT unlock code, which is not set up on this PC. Ask an Admin.");
-            return;   // USB: password only until the IT code has been set up
-        }
+            return;   // USB and internet: password only until the IT code has been set up
 
         var code = a.OptStr("totp");
         if (string.IsNullOrWhiteSpace(code)) throw new LoginFailure("totp_required", "Enter the 6-digit code from the IT Admin.");
@@ -156,7 +153,8 @@ public sealed class ServiceApi : IIpcHandler
                 // Public on purpose: the popup has to work on the sign-in screen too. It only says which devices were just blocked.
                 // afterId < 0 means "I have just started: tell me where you are, but do not replay anything".
                 var after = a.OptLong("afterId") ?? -1;
-                var items = after < 0 || _alerts is null
+                var stealth = _settings.Get(SettingKeys.StealthMode) == "1";   // stealth mode: devices are still blocked and logged, just no popup
+                var items = after < 0 || _alerts is null || stealth
                     ? Array.Empty<DeviceBlockAlert>()
                     : _alerts.Since(after).ToArray();
                 var latest = Math.Max(_alerts?.LatestId ?? 0, items.Length > 0 ? items[^1].Id : 0);
@@ -166,6 +164,18 @@ public sealed class ServiceApi : IIpcHandler
                     alerts = items.Select(x => new { id = x.Id, timestampUtc = x.TimestampUtc, name = x.Name, className = x.ClassName,
                                                      vendorId = x.VendorId, productId = x.ProductId, reason = x.Reason }),
                 };
+            }
+
+            case "notices.poll":
+            {
+                // Same contract as alerts.poll, for "the internet was blocked" notices. Stealth mode silences them too.
+                var after = a.OptLong("afterId") ?? -1;
+                var stealth = _settings.Get(SettingKeys.StealthMode) == "1";
+                var items = after < 0 || _notices is null || stealth
+                    ? Array.Empty<NetNotice>()
+                    : _notices.Since(after).ToArray();
+                var latest = Math.Max(_notices?.LatestId ?? 0, items.Length > 0 ? items[^1].Id : 0);
+                return new { latestId = latest, notices = items.Select(x => new { id = x.Id, timestampUtc = x.TimestampUtc, text = x.Text }) };
             }
 
             case "status.public":
@@ -273,6 +283,26 @@ public sealed class ServiceApi : IIpcHandler
                 return new { provisioned = set, requiredForYou = set && session.Role == Role.Operator, periodSeconds = _totp?.PeriodSeconds ?? 0 };
             }
 
+            case "system.load":
+            {
+                // Memory used by SAMP's own processes (service, monitor, tray app) and how full the machine's memory is. Read-only, for every role.
+                long agent = 0; var count = 0; var parts = new List<string>();
+                foreach (var (name, label) in new[] { ("SAMP.Service", "Service"), ("SAMP.Monitor", "Monitor"), ("SAMP", "App") })
+                {
+                    long sum = 0;
+                    foreach (var p in System.Diagnostics.Process.GetProcessesByName(name))
+                    {
+                        try { sum += p.WorkingSet64; count++; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                        finally { p.Dispose(); }
+                    }
+                    agent += sum;
+                    if (sum > 0) parts.Add($"{label} {sum / (1024 * 1024)} MB");
+                }
+                var gc = GC.GetGCMemoryInfo();
+                var total = gc.TotalAvailableMemoryBytes;
+                return new { agentBytes = agent, processCount = count, systemTotalBytes = total, systemUsedBytes = gc.MemoryLoadBytes, breakdown = string.Join(" · ", parts) };
+            }
+
             case "devices.recent":
                 return DeviceActivity.Recent(_deviceLog, Math.Clamp(a.OptInt("limit") ?? 300, 1, 1000));
 
@@ -353,7 +383,16 @@ public sealed class ServiceApi : IIpcHandler
                     uninstallPasswordSet = _uninstall.IsSet,
                     retentionDays = _deviceLog.RetentionDays,
                     timeZoneId = _settings.Get(SettingKeys.TimeZoneId) ?? "",
+                    stealthMode = _settings.Get(SettingKeys.StealthMode) == "1",
                 };
+
+            case "settings.setStealth":
+            {
+                var on = a.Bool("enabled");
+                _settings.Set(SettingKeys.StealthMode, on ? "1" : "0");
+                _audit.Append(session.UserId, "settings.stealth_mode", $"{(on ? "on" : "off")} - by {me.Username} ({me.Role})");
+                return null;
+            }
 
             // ---- decrypted, readable log export: Admin only (this section of the switch), password required to start ----
             case "logs.export.start":

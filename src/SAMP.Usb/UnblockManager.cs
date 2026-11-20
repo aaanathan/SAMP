@@ -90,7 +90,7 @@ public sealed class UnblockManager
                 throw new InvalidOperationException("USB storage is already unblocked. Block it first to start a new window.");
 
             var configured = GetDurationMinutes();
-            var minutes = requestedMinutes ?? configured;
+            var minutes = role == Role.Admin ? requestedMinutes ?? configured : configured;   // only Admins choose; everyone else gets the Policy setting
             var limit = role == Role.Admin ? GetMaxMinutes() : configured;
             if (!untilReboot && (minutes < MinMinutes || minutes > limit))
                 throw new ArgumentOutOfRangeException(nameof(requestedMinutes), $"Duration must be between {MinMinutes} and {limit} minutes.");
@@ -303,6 +303,9 @@ public sealed class UnblockManager
     private static bool NeedsRevival(DeviceInfo d, IReadOnlyList<BlockRule> rules) =>
         d.NeedsDriver && (d.IsMassStorage || rules.Any(r => r.Enabled && r.Action == RuleAction.Block && RuleEvaluator.Matches(r, d)));
 
+    /// <summary>A rule says "don't log" for this device: nothing about it may reach the log, including the audit lines that mirror into it.</summary>
+    private bool QuietDevice(DeviceInfo d) => RuleEvaluator.ShouldSkipLog(d, _rules.List(), IsGloballyBlockedNow());
+
     private void TryRevive(DeviceInfo d)
     {
         var id = d.InstanceId!;
@@ -313,11 +316,11 @@ public sealed class UnblockManager
         try
         {
             _devices.Revive(id);
-            _audit.Append(null, "device.revived", $"{label}: asked Windows to install its driver now that USB is allowed");
+            if (!QuietDevice(d)) _audit.Append(null, "device.revived", $"{label}: asked Windows to install its driver now that USB is allowed");
         }
         catch (Exception e) when (e is InvalidOperationException or TimeoutException or ArgumentException)
         {
-            _audit.Append(null, "device.revive_failed", $"{label}: {e.Message}");
+            if (!QuietDevice(d)) _audit.Append(null, "device.revive_failed", $"{label}: {e.Message}");
         }
     }
 

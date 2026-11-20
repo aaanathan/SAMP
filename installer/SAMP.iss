@@ -7,10 +7,14 @@
 #endif
 
 #ifndef Version
-  #define Version "1.0.0"
+  #define Version "1.1.0"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\artifacts\publish"
+#endif
+; The repair package (payload.zip + repair tool) built by build.ps1; installed to the hidden folder C:\ProgramData\SAMP.Repair.
+#ifndef RepairDir
+  #define RepairDir ""
 #endif
 ; The shared IT-unlock secret (Base32) and its code period. build.ps1 reads them from TOTP_QR\totp-secret.txt; when absent the installer
 ; simply does not provision the IT unlock code.
@@ -35,6 +39,8 @@ DefaultDirName={autopf}\SAMP
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=admin
+; Nothing may downgrade this: no /CURRENTUSER switch and no "install for me only" choice. Files always go to Program Files / ProgramData.
+PrivilegesRequiredOverridesAllowed=
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -55,6 +61,10 @@ RestartIfNeededByRun=no
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#if RepairDir != ""
+; The repair tool and a zipped copy of the program files, in a hidden, Administrators/SYSTEM-only folder (see LockRepairFolder).
+Source: "{#RepairDir}\*"; DestDir: "{commonappdata}\SAMP.Repair"; Flags: ignoreversion
+#endif
 
 [Icons]
 Name: "{autoprograms}\SAMP - StandAlone Machine Protector"; Filename: "{app}\SAMP.exe"; IconFilename: "{app}\SAMP.exe"
@@ -88,7 +98,8 @@ const
 var
   PasswordPage: TInputQueryWizardPage;
   MaintenanceOpen: Boolean;      { the service accepted the uninstall password }
-  ProtectedInstall: Boolean;     { an installation exists whose service can still check the password }
+  ProtectedInstall: Boolean;   { an installation exists whose service can still check the password }
+  FreshInstall: Boolean;   { no earlier SAMP install on this PC: any data in ProgramData is a leftover }
 
 { ---------- helpers ---------------------------------------------------------------------------------------- }
 
@@ -117,6 +128,15 @@ function ExistingAppDir: String;
 begin
   if not RegQueryStringValue(HKLM, UninstallKey, 'Inno Setup: App Path', Result) then
     Result := '';
+end;
+
+{ A removed service stays registered, "marked for deletion", until Windows has closed every handle to it (often a restart); its
+  registry key then carries DeleteFlag. A new service of the same name cannot be created until then. }
+function ServicePendingRemoval(const Name: String): Boolean;
+var
+  Flag: Cardinal;
+begin
+  Result := RegQueryDWordValue(HKLM, 'SYSTEM\CurrentControlSet\Services\' + Name, 'DeleteFlag', Flag) and (Flag <> 0);
 end;
 
 function ParamOrEmpty(const Name: String): String;
@@ -239,6 +259,17 @@ begin
     Log('IT unlock code: could not write the secret file.');
 end;
 
+{ Removes one of SAMP's ProgramData folders. They are locked to SYSTEM, so ownership and access are taken first (the uninstaller is
+  elevated and has already passed the uninstall-password check). }
+procedure RemoveDataFolder(const Dir: String);
+begin
+  if not DirExists(Dir) then Exit;
+  RunHidden(ExpandConstant('{sys}\takeown.exe'), '/F "' + Dir + '" /R /D Y');
+  RunHidden(ExpandConstant('{sys}\icacls.exe'), '"' + Dir + '" /grant *S-1-5-32-544:(OI)(CI)F /T /C');
+  if not DelTree(Dir, True, True, True) then
+    Log('Could not remove ' + Dir + '; delete it by hand before reinstalling or the old accounts will come back.');
+end;
+
 { Hands the default first-Admin and uninstall passwords to the service the same way (folder locked first; nothing written if it cannot be). }
 procedure ProvisionAdminDefaults;
 var
@@ -254,6 +285,37 @@ begin
   end;
   if not SaveStringToFile(Dir + '\admin-provision.txt', AdminProvisionValue, False) then
     Log('Default credentials: could not write the provisioning file.');
+end;
+
+{ The repair folder is hidden (system + hidden, so Explorer does not list it) and, more to the point, readable and writable only by
+  SYSTEM and Administrators. It holds the repair tool and the zipped program files. }
+procedure LockRepairFolder;
+var
+  Dir: String;
+begin
+  Dir := ExpandConstant('{commonappdata}\SAMP.Repair');
+  if not DirExists(Dir) then Exit;
+  RunHidden(ExpandConstant('{sys}\icacls.exe'), '"' + Dir + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F');
+  RunHidden(ExpandConstant('{sys}\attrib.exe'), '+h +s "' + Dir + '"');
+end;
+
+{ Keeps a copy of the uninstaller next to the repair tool, so the repair can restore it (Control Panel > Uninstall needs it). }
+procedure KeepUninstallerCopy;
+var
+  Dir, Src: String;
+  Names: array of String;
+  I: Integer;
+begin
+  Dir := ExpandConstant('{commonappdata}\SAMP.Repair\uninstaller');
+  if not ForceDirectories(Dir) then Exit;
+  SetArrayLength(Names, 2);
+  Names[0] := 'unins000.exe';
+  Names[1] := 'unins000.dat';
+  for I := 0 to GetArrayLength(Names) - 1 do
+  begin
+    Src := ExpandConstant('{app}\') + Names[I];
+    if FileExists(Src) then FileCopy(Src, Dir + '\' + Names[I], False);
+  end;
 end;
 
 procedure CreateService(const Name, DisplayName, Description, ExeName: String);
@@ -296,9 +358,25 @@ var
   Dir: String;
 begin
   Result := True;
+  if not IsAdmin then
+  begin
+    MsgBox('SAMP must be installed by an administrator. Right-click the installer and choose "Run as administrator".', mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+  { An earlier removal that Windows has not finished: nothing can be installed until the restart, and no password is involved. }
+  if ServicePendingRemoval(MainService) or ServicePendingRemoval(MonitorService) then
+  begin
+    Log('The SAMP services are marked for deletion; a restart is needed before SAMP can be installed.');
+    SuppressibleMsgBox('A previous removal of SAMP is not finished: Windows still has the SAMP services marked for deletion.' + #13#10#13#10 +
+      'Restart this PC, then run setup again.', mbInformation, MB_OK, IDOK);
+    Result := False;
+    Exit;
+  end;
   Dir := ExistingAppDir;
   { Protected only while the service that checks the password exists. After a failed upgrade the services are gone, and
     asking for a password nobody can verify would make it impossible to retry or repair the installation. }
+  FreshInstall := Dir = '';
   ProtectedInstall := (Dir <> '') and ServiceInstalled(MainService);
   { Silent upgrades have no password page, so take the password from /UNINSTPASSWORDFILE= or /UNINSTPASSWORD=. }
   if ProtectedInstall and WizardSilent then
@@ -313,7 +391,12 @@ begin
   Result := '';
   if ServiceInstalled(MainService) and not MaintenanceOpen then
   begin
-    Result := 'SAMP is installed and protected. The uninstall password was not accepted, so it cannot be changed.';
+    if FreshInstall then
+      { No uninstall entry, yet a SAMP service exists: a half-removed install, not a protected one. A password cannot help here. }
+      Result := 'A SAMP service is still registered on this PC although SAMP is not installed (a removal was not completed).' + #13#10#13#10 +
+        'Restart the PC and run setup again. If this message returns, IT must run SAMP.Cleanup.exe first.'
+    else
+      Result := 'SAMP is installed and protected. The uninstall password was not accepted, so it cannot be changed.';
     Exit;
   end;
   { Also clears leftovers of an earlier failed install (a stray SAMP.Monitor.exe, a half-deleted service). }
@@ -324,6 +407,13 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
+    { A first install must not inherit an old database, whose key no longer matches (the service would crash at start) or whose
+      accounts and passwords would replace the ones chosen now. An upgrade never touches the data. }
+    if FreshInstall then
+    begin
+      RemoveDataFolder(ExpandConstant('{commonappdata}\SAMP'));
+      RemoveDataFolder(ExpandConstant('{commonappdata}\SAMP.Anchor'));
+    end;
     ProvisionAdminDefaults;
     ProvisionTotpSecret;   { before the services start: the service imports it on start }
     CreateService(MainService, 'SAMP USB Access Service',
@@ -332,6 +422,13 @@ begin
       'Records USB device connections for the SAMP tamper-evident log.', 'SAMP.Monitor.exe');
     Sc('start ' + MainService);
     Sc('start ' + MonitorService);
+    LockRepairFolder;
+  end;
+  { The uninstaller is written after the install steps, so its copy is taken last. }
+  if CurStep = ssDone then
+  begin
+    KeepUninstallerCopy;
+    LockRepairFolder;
   end;
 end;
 
@@ -422,6 +519,14 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  { The services are gone and the app files are removed: now remove the data, so a reinstall starts clean (no old users, passwords or keys). }
+  if CurUninstallStep = usPostUninstall then
+  begin
+    RemoveDataFolder(ExpandConstant('{commonappdata}\SAMP'));
+    RemoveDataFolder(ExpandConstant('{commonappdata}\SAMP.Anchor'));
+    RemoveDataFolder(ExpandConstant('{commonappdata}\SAMP.Provision'));
+    RemoveDataFolder(ExpandConstant('{commonappdata}\SAMP.Repair'));   { a password-checked uninstall removes the repair tool too }
+  end;
   if CurUninstallStep = usUninstall then
   begin
     StopAndRemoveServices;

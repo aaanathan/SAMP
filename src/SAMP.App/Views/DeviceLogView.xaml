@@ -16,12 +16,20 @@
             <TextBlock Style="{StaticResource Label}" Text="{x:Static core:AppTime.Description}" VerticalAlignment="Bottom" Margin="4,0,0,14"/>
         </WrapPanel>
         <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" AutoGenerateColumns="False"
-                  IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column">
+                  RowHeight="NaN" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="#" Binding="{Binding Seq}" Width="60"/>
                 <DataGridTextColumn Header="Time" Binding="{Binding TimestampUtc, Converter={x:Static app:UtcToDisplay.Instance}}" Width="150"/>
                 <DataGridTextColumn Header="Event" Binding="{Binding EventType}" Width="140"/>
-                <DataGridTextColumn Header="Details" Binding="{Binding Payload}" Width="*"/>
+                <DataGridTextColumn Header="Details" Binding="{Binding Payload, Converter={x:Static app:JsonToText.Instance}}" Width="*" MinWidth="500">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextTrimming" Value="None"/>
+                            <Setter Property="TextWrapping" Value="NoWrap"/>
+                            <Setter Property="Margin" Value="0,6"/>
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
             </DataGrid.Columns>
         </DataGrid>
         <StackPanel Grid.Row="3" Margin="0,8,0,0">

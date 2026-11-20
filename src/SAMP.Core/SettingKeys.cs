@@ -14,6 +14,7 @@ public static class SettingKeys
     public const string ExternalLogPath = "log.external_path";
     public const string LogRetentionDays = "log.retention_days";
     public const string TimeZoneId = "display.timezone";
+    public const string StealthMode = "alerts.stealth";               // "1" = never show the "device blocked" popup (blocking and logging go on)
     public const string InternetControlEnabled = "net.enabled";
     public const string InternetAllowedNetworks = "net.allowed_networks";
     public const string InternetDurationMinutes = "net.unblock_duration_minutes";

@@ -15,8 +15,12 @@ public sealed record NetworkParseResult(IReadOnlyList<AddrRange> Ranges, IReadOn
 /// </summary>
 public static class NetworkRanges
 {
-    /// <summary>What "local" means unless the Admin changes it: the private (RFC 1918) ranges.</summary>
-    public static readonly IReadOnlyList<string> DefaultAllowed = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
+    /// <summary>
+    /// What "local" means unless the Admin changes it: the private (RFC 1918) ranges, plus the APIPA / link-local range 169.254.0.0/16
+    /// that Windows gives itself when no DHCP server answers, so a PC on such a network is never cut off from its neighbours.
+    /// (APIPA is also in <see cref="BuiltInAllowed"/>, so it stays reachable even if an Admin saves a list without it.)
+    /// </summary>
+    public static readonly IReadOnlyList<string> DefaultAllowed = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"];
 
     /// <summary>Always reachable and not editable: this host, link-local, multicast and the reserved/broadcast block.</summary>
     public static readonly IReadOnlyList<string> BuiltInAllowed = ["0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4"];

@@ -139,6 +139,52 @@ public class InternetAccessManagerTests : IDisposable
     private void Enable() => _m.SetEnabled(_admin.Id, Role.Admin, true);
     public void Dispose() => _e.Dispose();
 
+    private InternetAccessManager CreateNotifying(List<string> notices) =>
+        new(new SAMP.Data.SqliteUnblockSessionStore(_e.Db, SAMP.Data.SqliteUnblockSessionStore.InternetTable),
+            _blocker, _e.Settings, _e.Audit, _e.Clock, onBlocked: notices.Add);
+
+    [Fact]
+    public void The_apipa_range_is_in_the_default_allowed_list_and_stays_reachable()
+    {
+        Assert.Contains("169.254.0.0/16", NetworkRanges.DefaultAllowed);
+        Assert.Contains("169.254.0.0/16", NetworkRanges.DefaultText());
+        // even a saved list without it cannot cut it off (built-in)
+        Assert.DoesNotContain("169.254.", NetworkRanges.BlockedFirewallString(NetworkRanges.Parse("10.0.0.0/8").Ranges).Replace("169.254.0.0-", "X"));
+    }
+
+    [Fact]
+    public void A_manual_block_and_an_expiry_each_raise_one_notice_but_enabling_does_not()
+    {
+        var notices = new List<string>();
+        var m = CreateNotifying(notices);
+        m.SetEnabled(_admin.Id, Role.Admin, true);
+        Assert.Empty(notices);                                     // turning the feature on is not "a block happening"
+
+        m.Unblock(_admin.Id, Role.Admin, 30);
+        Assert.Empty(notices);                                     // opening a window is not a block
+
+        m.BlockNow(_admin.Id);
+        Assert.Single(notices);
+        Assert.Contains("blocked", notices[0]);
+
+        m.Unblock(_admin.Id, Role.Admin, 30);
+        _e.Clock.Advance(TimeSpan.FromMinutes(31));
+        m.Tick();
+        Assert.Equal(2, notices.Count);
+        Assert.Contains("time is over", notices[1]);               // the automatic re-block says why
+    }
+
+    [Fact]
+    public void A_failing_notice_handler_never_breaks_the_block()
+    {
+        var m = new InternetAccessManager(new SAMP.Data.SqliteUnblockSessionStore(_e.Db, SAMP.Data.SqliteUnblockSessionStore.InternetTable),
+            _blocker, _e.Settings, _e.Audit, _e.Clock, onBlocked: _ => throw new InvalidOperationException("boom"));
+        m.SetEnabled(_admin.Id, Role.Admin, true);
+        m.Unblock(_admin.Id, Role.Admin, 30);
+        m.BlockNow(_admin.Id);
+        Assert.True(_blocker.Blocked);
+    }
+
     [Fact]
     public void Off_by_default_so_installing_never_cuts_a_machine_off()
     {

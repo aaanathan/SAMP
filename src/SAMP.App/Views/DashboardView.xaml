@@ -127,6 +127,19 @@
                     <TextBlock Foreground="#F5F3FF" Text="{Binding DisconnectedToday, StringFormat=Today: {0}}"/>
                 </StackPanel>
             </Border>
+            <!-- Memory load of the SAMP agent (service + monitor + app) and of the machine, for every role -->
+            <Border Margin="6,0" CornerRadius="10" Padding="20,14">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#334155" Offset="0"/><GradientStop Color="#64748B" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="SAMP MEMORY (THIS APP ONLY)" Foreground="#E2E8F0" FontWeight="SemiBold" FontSize="12"/>
+                    <TextBlock Text="{Binding AgentMemoryText}" Foreground="White" FontSize="28" FontWeight="Bold"/>
+                    <TextBlock Foreground="#F1F5F9" FontSize="11" TextWrapping="Wrap" Text="{Binding SystemMemoryText}"/>
+                </StackPanel>
+            </Border>
         </UniformGrid>
 
         <!-- Device activity (everyone) above recent changes (Admin). Unblock controls and timing live on the Policy page. -->
@@ -173,7 +186,7 @@
                                         </Style>
                                     </DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
-                                <DataGridTextColumn Header="Device" Binding="{Binding Device}" Width="*"/>
+                                <DataGridTextColumn Header="Device" Binding="{Binding Device}" Width="*" MinWidth="220"/>
                                 <DataGridTextColumn Header="Serial number" Binding="{Binding Serial}" Width="130"/>
                                 <DataGridTextColumn Header="Class" Binding="{Binding Class}" Width="245"/>
                             </DataGrid.Columns>
@@ -193,7 +206,7 @@
                                 <DataGridTextColumn Header="Time" Binding="{Binding LocalTime, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="165"/>
                                 <DataGridTextColumn Header="By" Binding="{Binding Who}" Width="100"/>
                                 <DataGridTextColumn Header="Change" Binding="{Binding Change}" Width="170"/>
-                                <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="*"/>
+                                <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="*" MinWidth="400"/>
                             </DataGrid.Columns>
                         </DataGrid>
                         <TextBlock Grid.Row="1" Style="{StaticResource Label}" Margin="0,6,0,0" TextWrapping="Wrap"

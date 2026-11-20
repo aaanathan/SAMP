@@ -58,6 +58,14 @@ public sealed class FakeService(Clock clock) : ISampService
         return Task.FromResult(Result<BlockAlertsInfo>.Success(new BlockAlertsInfo(latest, items)));
     }
 
+    public List<NetNoticeInfo> NetNotices { get; } = new();
+    public Task<Result<NetNoticesInfo>> GetNetNoticesAsync(long afterId)
+    {
+        var latest = NetNotices.Count == 0 ? 0 : NetNotices.Max(n => n.Id);
+        var items = afterId < 0 ? new List<NetNoticeInfo>() : NetNotices.Where(n => n.Id > afterId).ToList();
+        return Task.FromResult(Result<NetNoticesInfo>.Success(new NetNoticesInfo(latest, items)));
+    }
+
     public Task<Result<LoginInfo>> LoginAsync(string u, string p)
     {
         if (p != Password) return Task.FromResult(Result<LoginInfo>.Fail("Invalid username or password.", "invalid_credentials"));
@@ -111,6 +119,7 @@ public sealed class FakeService(Clock clock) : ISampService
     public string? LastPasswordSent { get; private set; }
     public string? LastCodeSent { get; private set; }
     public (string Password, string Secret, int Period, string Code)? ProvisionedWith { get; private set; }
+    public Task<Result<SystemLoadInfo>> GetSystemLoadAsync() => Task.FromResult(Result<SystemLoadInfo>.Success(new SystemLoadInfo(150L * 1024 * 1024, 3, 16L * 1024 * 1024 * 1024, 8L * 1024 * 1024 * 1024)));
     public Task<Result<TotpStatusInfo>> GetTotpStatusAsync() => Task.FromResult(Result<TotpStatusInfo>.Success(new TotpStatusInfo(TotpProvisioned, TotpProvisioned && TotpRequiredForUser, 300)));
     public Task<Result<bool>> ProvisionTotpAsync(string password, string secret, int periodSeconds, string code)
     {
@@ -187,6 +196,8 @@ public sealed class FakeService(Clock clock) : ISampService
     public Task<Result<LogExportFinishInfo>> FinishLogExportAsync(long auditRecords, long deviceRecords, long skippedHeartbeats) =>
         Task.FromResult(Result<LogExportFinishInfo>.Success(new("FOOTER\n")));
     public Task<Result<bool>> SetLogRetentionAsync(int days) { RetentionSaved = days; return Task.FromResult(Result<bool>.Success(true)); }
+    public bool? StealthSaved { get; private set; }
+    public Task<Result<bool>> SetStealthModeAsync(bool enabled) { StealthSaved = enabled; return Task.FromResult(Result<bool>.Success(true)); }
     public Task<Result<VerifyInfo>> VerifyDeviceLogAsync() => Task.FromResult(Result<VerifyInfo>.Success(new(false, null, 7, "Record content does not match its signature.", new(), 10)));
 }
 
@@ -581,12 +592,9 @@ public class DashboardTests
         var op = Make("Operator");
         await op.LoadAsync();
         Assert.True(op.ShowInternetTile);
-        Assert.False(op.ShowInternetControls);
+        Assert.True(op.ShowInternetControls);                 // Operators control it too (password only until the IT code is set up)
         Assert.Equal("Blocked", op.InternetState);
-        op.InternetReauthPassword = "pw";
-        await op.UnblockInternetCommand.ExecuteAsync(null);
-        Assert.Contains("IT unlock code", op.ErrorMessage);   // an Operator needs the code, which is not set up here
-        Assert.True(_svc.NetBlocked);
+        Assert.False(Make("Viewer").ShowInternetControls);    // Viewers only see it
 
         var d = Make("Admin");
         await d.LoadAsync();
@@ -705,14 +713,14 @@ public class DashboardTests
     }
 
     [Fact]
-    public async Task An_operator_gets_no_internet_controls_until_the_it_code_exists()
+    public async Task An_operator_gets_internet_controls_with_or_without_the_it_code()
     {
         _svc.NetEnabled = true;
         var d = Make("Operator");
         await d.LoadAsync();
-        Assert.False(d.CanControlInternet);
-        Assert.False(d.ShowInternetControls);
-        Assert.True(d.ShowInternetTile);                                 // the state is still visible
+        Assert.True(d.CanControlInternet);
+        Assert.True(d.ShowInternetControls);
+        Assert.True(d.ShowInternetTile);
 
         _svc.TotpProvisioned = true; _svc.TotpRequiredForUser = true;
         await d.RefreshAsync();
@@ -1205,6 +1213,24 @@ public class BlockAlertTests
 
         await Tick();                                  // nothing new: not announced again
         Assert.Single(_raised);
+    }
+
+    [Fact]
+    public async Task A_new_internet_block_notice_becomes_one_windows_notification_and_old_ones_are_not_replayed()
+    {
+        var shown = new List<string>();
+        _shell.Notification += shown.Add;
+        _svc.NetNotices.Add(new NetNoticeInfo(1, _clock.UtcNow, "old"));        // before the app was running
+        await _shell.InitializeAsync();
+        await Tick();
+        Assert.Empty(shown);                                                    // the first contact only learns where the service is
+
+        _svc.NetNotices.Add(new NetNoticeInfo(2, _clock.UtcNow, "The internet is now blocked."));
+        await Tick();
+        Assert.Equal(["The internet is now blocked."], shown);
+
+        await Tick();                                                           // nothing new: not shown again
+        Assert.Single(shown);
     }
 
     [Fact]

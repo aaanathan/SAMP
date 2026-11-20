@@ -23,6 +23,13 @@ public sealed class InternetAccessManager
     private readonly IClock _clock;
     private readonly Func<DateTime> _bootTimeUtc;
     private readonly Func<long, string?>? _describeUser;
+    private readonly Action<string>? _onBlocked;
+
+    /// <summary>Tells the person at the PC (through the app's Windows notification) that the internet has just been blocked. Never throws.</summary>
+    private void NotifyBlocked(string text)
+    {
+        try { _onBlocked?.Invoke(text); } catch (Exception e) when (e is InvalidOperationException or IOException) { /* a notice must never break enforcement */ }
+    }
 
     /// <summary>Who did it, for the audit log: "oper (Operator)", "user #7" if that account is gone, or "the system" for automatic actions.</summary>
     private string Who(long? userId) => userId is { } id ? _describeUser?.Invoke(id) ?? $"user #{id}" : "the system";
@@ -30,8 +37,9 @@ public sealed class InternetAccessManager
     private DateTime? _lastTickWall;
 
     public InternetAccessManager(IUnblockSessionStore sessions, INetworkBlocker blocker, ISettingsStore settings, IAuditLog audit, IClock clock,
-        Func<DateTime>? bootTimeUtc = null, Func<long, string?>? describeUser = null)
+        Func<DateTime>? bootTimeUtc = null, Func<long, string?>? describeUser = null, Action<string>? onBlocked = null)
     {
+        _onBlocked = onBlocked;
         _sessions = sessions; _blocker = blocker; _settings = settings; _audit = audit; _clock = clock; _describeUser = describeUser;
         _bootTimeUtc = bootTimeUtc ?? (() => clock.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64));
     }
@@ -123,7 +131,7 @@ public sealed class InternetAccessManager
             if (_sessions.GetActive() is { } active && now < active.ExpiresAtUtc)
                 throw new InvalidOperationException("The internet is already unblocked. Block it first to start a new window.");
 
-            var minutes = requestedMinutes ?? GetDurationMinutes();
+            var minutes = role == Role.Admin ? requestedMinutes ?? GetDurationMinutes() : GetDurationMinutes();   // only Admins choose; everyone else gets the Policy setting
             var limit = role == Role.Admin ? GetMaxMinutes() : GetDurationMinutes();
             if (!untilReboot && (minutes < MinMinutes || minutes > limit))
                 throw new ArgumentOutOfRangeException(nameof(requestedMinutes), $"Duration must be between {MinMinutes} and {limit} minutes.");
@@ -155,7 +163,7 @@ public sealed class InternetAccessManager
         {
             var open = _sessions.GetActive();
             if (open is { } a) _sessions.End(a.Id, _clock.UtcNow, reason);
-            try { ApplyState(); }
+            try { ApplyState(); NotifyBlocked(userId is null ? "The internet is now blocked." : "The internet has been blocked."); }
             finally
             {
                 _audit.Append(userId, "net.block", $"{reason} - by {Who(userId)}" + (open is null ? "" : $"; ended the unblock opened by {Who(open.UserId)}"));
@@ -185,6 +193,7 @@ public sealed class InternetAccessManager
             else if (!SafeInSync(blocked: true))
             {
                 ApplyState();
+                NotifyBlocked("The internet block was restored: it had been changed without permission.");
                 _audit.Append(null, "tamper.net_drift", "The internet block rule was missing or changed without an Admin unblock; restored");
             }
             _lastTickWall = now;
@@ -277,6 +286,12 @@ public sealed class InternetAccessManager
     {
         _sessions.End(s.Id, now, endReason);
         ApplyState();
+        NotifyBlocked(endReason switch
+        {
+            "expired" => "Internet access time is over: the internet is blocked again.",
+            "reboot" => "The PC restarted: the internet is blocked again.",
+            _ => "The internet is blocked again (a clock change was detected).",
+        });
         _audit.Append(null, auditAction, $"{details} (the unblock was by {Who(s.UserId)})");
     }
 

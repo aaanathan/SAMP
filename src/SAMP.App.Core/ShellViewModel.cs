@@ -51,6 +51,7 @@ public sealed partial class ShellViewModel : ViewModelBase
     private static readonly TimeSpan AlertPollEvery = TimeSpan.FromSeconds(3);
     private DateTime _lastAlertPoll = DateTime.MinValue;
     private long _alertCursor = -1;   // -1: not synchronised with the service yet
+    private long _noticeCursor = -1;  // the same for "the internet was blocked" notices
 
     /// <summary>Toast/tray messages such as the 10-minute and 1-minute auto-block warnings.</summary>
     public event Action<string>? Notification;
@@ -222,11 +223,12 @@ public sealed partial class ShellViewModel : ViewModelBase
 
     private async Task PollBlockAlertsAsync()
     {
-        if (State is ShellState.Starting or ShellState.ServiceUnavailable) { _alertCursor = -1; return; }   // resynchronise once it is back
+        if (State is ShellState.Starting or ShellState.ServiceUnavailable) { _alertCursor = -1; _noticeCursor = -1; return; }   // resynchronise once it is back
         var now = _clock.UtcNow;
         if (now - _lastAlertPoll < AlertPollEvery) return;
         _lastAlertPoll = now;
 
+        await PollNetNoticesAsync();
         var r = await _svc.GetBlockAlertsAsync(_alertCursor);
         if (!r.Ok) return;
         var latest = Math.Max(r.Value!.LatestId, r.Value.Alerts.Count > 0 ? r.Value.Alerts.Max(a => a.Id) : 0);
@@ -236,6 +238,17 @@ public sealed partial class ShellViewModel : ViewModelBase
 
         _alertCursor = latest;
         if (r.Value.Alerts.Count > 0) DeviceBlocked?.Invoke(r.Value.Alerts);
+    }
+
+    /// <summary>"The internet is now blocked" notices become a Windows notification (the tray balloon).</summary>
+    private async Task PollNetNoticesAsync()
+    {
+        var r = await _svc.GetNetNoticesAsync(_noticeCursor);
+        if (!r.Ok) return;
+        var latest = Math.Max(r.Value!.LatestId, r.Value.Notices.Count > 0 ? r.Value.Notices.Max(n => n.Id) : 0);
+        if (_noticeCursor < 0 || latest < _noticeCursor) { _noticeCursor = latest; return; }   // first contact / service restarted: never replay
+        _noticeCursor = latest;
+        foreach (var n in r.Value.Notices) Notification?.Invoke(n.Text);
     }
 
     // ---- idle handling -----------------------------------------------------------------------------

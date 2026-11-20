@@ -39,11 +39,12 @@ string? DescribeUser(long id) => userStore.GetById(id) is { } u ? $"{u.Username}
 var alerts = new BlockAlertBuffer(clock);
 // The alert popup is drawn by the SAMP app; if it is not running, the relay starts it in the signed-in user's session.
 var alertRelay = new AlertRelay(WindowsSessionLauncher.UiIsRunningInActiveSession, WindowsSessionLauncher.StartUiInActiveSession);
-alerts.AlertAdded += alertRelay.OnAlert;
+alerts.AlertAdded += a => { if (settings.Get(SettingKeys.StealthMode) != "1") alertRelay.OnAlert(a); };   // stealth mode: never start the app for an alert
 var unblock = new UnblockManager(new SqliteUnblockSessionStore(db), new SqliteBlockRuleStore(db),
     new RegistryUsbBlocker(new WindowsRegistryAccess()), devices, settings, audit, clock, notifier: alerts, describeUser: DescribeUser);
+var netNotices = new NetNoticeBuffer(clock);   // "the internet was blocked" notices the app shows as a Windows notification
 var internet = new InternetAccessManager(new SqliteUnblockSessionStore(db, SqliteUnblockSessionStore.InternetTable),
-    new WindowsFirewallBlocker(), settings, audit, clock, describeUser: DescribeUser);
+    new WindowsFirewallBlocker(), settings, audit, clock, describeUser: DescribeUser, onBlocked: netNotices.Add);
 var totp = new TotpService(settings, audit, clock, protector.Protect, protector.Unprotect);
 TotpProvisioning.ImportPending(totp, audit);   // the installer's shared IT-unlock secret, if it left one
 AdminProvisioning.ImportPending(users, userStore, uninstall, audit);   // the installer's default Admin + uninstall password, if it left them
@@ -76,7 +77,7 @@ builder.Services.AddSingleton(alertRelay);
 builder.Services.AddSingleton(internet);
 builder.Services.AddSingleton(maintenance);
 builder.Services.AddSingleton(new ServiceApi(users, userStore, sessions, unblock, ruleService, uninstall, audit, deviceLog, settings, maintenance, recovery, throttle, integrity, maintenanceWindow, internet, totp, alerts,
-    new LogExportService(audit, deviceLog, clock, settings, id => userStore.GetById(id)?.Username, Environment.MachineName)));
+    new LogExportService(audit, deviceLog, clock, settings, id => userStore.GetById(id)?.Username, Environment.MachineName), netNotices));
 builder.Services.AddSingleton(integrity);
 builder.Services.AddSingleton(new MonitorApi(unblock, deviceLog, alerts));
 builder.Services.AddHostedService<WatchdogWorker>();

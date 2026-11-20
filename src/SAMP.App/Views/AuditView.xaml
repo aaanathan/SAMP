@@ -23,7 +23,7 @@
                 <DataGridTextColumn Header="Time" Binding="{Binding TimestampUtc, Converter={x:Static app:UtcToDisplay.Instance}}" Width="150"/>
                 <DataGridTextColumn Header="User" Binding="{Binding UserName}" Width="130"/>
                 <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="170"/>
-                <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="*"/>
+                <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="*" MinWidth="450"/>
             </DataGrid.Columns>
         </DataGrid>
         <StackPanel Grid.Row="3" Margin="0,8,0,0">

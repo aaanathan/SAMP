@@ -99,10 +99,12 @@ public sealed class PipeSampService(PipeClient pipe) : ISampService
     public Task<Result<bool>> UnblockAsync(int? minutes, bool untilReboot = false, string? password = null, string? totp = null) =>
         CallAsync("unblock", new { minutes, untilReboot, password, totp }, True);
     public Task<Result<BlockAlertsInfo>> GetBlockAlertsAsync(long afterId) => CallAsync<BlockAlertsInfo>("alerts.poll", new { afterId });
+    public Task<Result<NetNoticesInfo>> GetNetNoticesAsync(long afterId) => CallAsync<NetNoticesInfo>("notices.poll", new { afterId });
     public Task<Result<InternetStatusInfo>> GetInternetStatusAsync() => CallAsync<InternetStatusInfo>("internet.status");
     public Task<Result<bool>> UnblockInternetAsync(int? minutes, bool untilReboot = false, string? password = null, string? totp = null) =>
         CallAsync("internet.unblock", new { minutes, untilReboot, password, totp }, True);
     public Task<Result<TotpStatusInfo>> GetTotpStatusAsync() => CallAsync<TotpStatusInfo>("totp.status");
+    public Task<Result<SystemLoadInfo>> GetSystemLoadAsync() => CallAsync<SystemLoadInfo>("system.load");
     public Task<Result<bool>> ProvisionTotpAsync(string password, string secret, int periodSeconds, string code) =>
         CallAsync("totp.provision", new { password, secret, periodSeconds, code }, True);
     public Task<Result<bool>> ClearTotpAsync(string password) => CallAsync("totp.clear", new { password }, True);
@@ -156,6 +158,7 @@ public sealed class PipeSampService(PipeClient pipe) : ISampService
     public Task<Result<LogExportFinishInfo>> FinishLogExportAsync(long auditRecords, long deviceRecords, long skippedHeartbeats) =>
         CallAsync<LogExportFinishInfo>("logs.export.finish", new { auditRecords, deviceRecords, skippedHeartbeats });
     public Task<Result<bool>> SetLogRetentionAsync(int days) => CallAsync("settings.setRetention", new { days }, True);
+    public Task<Result<bool>> SetStealthModeAsync(bool enabled) => CallAsync("settings.setStealth", new { enabled }, True);
 
     public Task<Result<VerifyInfo>> VerifyDeviceLogAsync() => CallAsync<VerifyInfo>("devicelog.verify");
     public Task<Result<List<DeviceEventRow>>> QueryDeviceEventsAsync(int limit) => CallAsync<List<DeviceEventRow>>("devices.recent", new { limit });

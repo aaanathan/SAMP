@@ -509,8 +509,20 @@ public sealed partial class SettingsViewModel(ISampService svc) : ViewModelBase
             RetentionDays = s.RetentionDays;
             RetentionDaysInput = s.RetentionDays;
             SelectedTimeZoneId = s.TimeZoneId ?? "";
+            StealthMode = s.StealthMode;
             AppTime.Set(s.TimeZoneId);
         });
+
+    // stealth mode: no "device blocked" popup (devices are still blocked and logged)
+    [ObservableProperty] private bool _stealthMode;
+
+    [RelayCommand]
+    private async Task SaveStealthModeAsync()
+    {
+        var on = StealthMode;
+        await RunAsync(() => svc.SetStealthModeAsync(on), _ => { },
+            on ? "Stealth mode is on. Blocked devices no longer show an alert." : "Stealth mode is off. Blocked devices show an alert again.");
+    }
 
     [RelayCommand]
     private async Task SaveExternalPathAsync() =>

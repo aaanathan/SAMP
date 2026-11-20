@@ -59,10 +59,11 @@ public sealed partial class DashboardViewModel : ViewModelBase
     /// <summary>"Off" (not managed), "Blocked" (green) or "Allowed" (red); drives the tile colour.</summary>
     public string InternetState => !InternetEnabled ? "Off" : InternetBlocked ? "Blocked" : "Allowed";
     public bool ShowInternetTile => InternetEnabled || User.IsAdmin;
-    /// <summary>Admins always; Operators only when the IT unlock code exists, because they cannot unblock without it.</summary>
-    public bool CanControlInternet => User.IsAdmin || (User.Role == "Operator" && TotpProvisioned);
+    /// <summary>Admins and Operators. Operators also need the IT unlock code once it is set up (the service enforces that).</summary>
+    public bool CanControlInternet => User.IsAdmin || User.Role == "Operator";
     public bool ShowInternetControls => CanControlInternet && InternetEnabled;
-    public bool InternetMinutesEnabled => !InternetUntilReboot;
+    /// <summary>Only Admins choose the duration; everyone else gets the one set on the Policy page and sees it read-only.</summary>
+    public bool InternetMinutesEnabled => User.IsAdmin && !InternetUntilReboot;
     partial void OnInternetEnabledChanged(bool value) { OnPropertyChanged(nameof(InternetState)); OnPropertyChanged(nameof(ShowInternetTile)); OnPropertyChanged(nameof(ShowInternetControls)); }
     partial void OnTotpProvisionedChanged(bool value) { OnPropertyChanged(nameof(CanControlInternet)); OnPropertyChanged(nameof(ShowInternetControls)); }
     partial void OnInternetBlockedChanged(bool value) => OnPropertyChanged(nameof(InternetState));
@@ -142,7 +143,7 @@ public sealed partial class DashboardViewModel : ViewModelBase
     public bool CanChangeState => User.CanUnblock;
     /// <summary>"Until reboot" has no time limit, so only Admins may choose it.</summary>
     public bool CanUntilReboot => User.IsAdmin;
-    public bool MinutesEnabled => !UntilReboot;
+    public bool MinutesEnabled => User.IsAdmin && !UntilReboot;
     partial void OnUntilRebootChanged(bool value) => OnPropertyChanged(nameof(MinutesEnabled));
 
     /// <summary>Raised once at 10 minutes and once at 1 minute remaining, for toast/tray notifications.</summary>
@@ -236,6 +237,7 @@ public sealed partial class DashboardViewModel : ViewModelBase
         _lastRefresh = _clock.UtcNow;
         await RefreshTotpAsync();
         await RefreshInternetAsync();
+        await RefreshLoadAsync();
         var r = await _svc.GetStatusAsync();
         if (!r.Ok) { ErrorMessage = r.Error; return; }
         var s = r.Value!;
@@ -248,7 +250,7 @@ public sealed partial class DashboardViewModel : ViewModelBase
         if (IsBlocked)
         {
             _warned10 = _warned1 = false;
-            if (SelectedMinutes <= 0 || SelectedMinutes > MaxSelectableMinutes) SelectedMinutes = Math.Min(s.DurationMinutes, MaxSelectableMinutes);
+            if (!User.IsAdmin || SelectedMinutes <= 0 || SelectedMinutes > MaxSelectableMinutes) SelectedMinutes = Math.Min(s.DurationMinutes, MaxSelectableMinutes);
         }
         UpdateTexts();
     }
@@ -272,6 +274,22 @@ public sealed partial class DashboardViewModel : ViewModelBase
         UpdateInternetTexts();
     }
 
+    // ---- memory load: what SAMP's own processes use (shown to every role) ----
+    [ObservableProperty] private string _agentMemoryText = "…";
+    [ObservableProperty] private string _systemMemoryText = "";
+
+    public static string FormatBytes(long bytes) =>
+        bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.0} GB" : $"{bytes / (double)(1L << 20):0} MB";
+
+    private async Task RefreshLoadAsync()
+    {
+        var r = await _svc.GetSystemLoadAsync();
+        if (!r.Ok) return;   // an older service: the tile just keeps its last text
+        var l = r.Value!;
+        AgentMemoryText = FormatBytes(l.AgentBytes);
+        SystemMemoryText = string.IsNullOrEmpty(l.Breakdown) ? "SAMP programs only" : $"SAMP only: {l.Breakdown}";
+    }
+
     private async Task RefreshTotpAsync()
     {
         var r = await _svc.GetTotpStatusAsync();
@@ -290,7 +308,7 @@ public sealed partial class DashboardViewModel : ViewModelBase
         InternetUntilRebootActive = s.Enabled && !s.IsBlocked && s.UntilReboot;
         _internetExpiresUtc = s.Enabled && !s.IsBlocked && !s.UntilReboot ? s.ExpiresAtUtc : null;
         MaxInternetMinutes = User.IsAdmin ? s.MaxMinutes : s.DurationMinutes;   // Operators get the configured duration only
-        if (s.IsBlocked && (InternetMinutes < 5 || InternetMinutes > s.MaxMinutes)) InternetMinutes = Math.Min(s.DurationMinutes, s.MaxMinutes);
+        if (s.IsBlocked && (!User.IsAdmin || InternetMinutes < 5 || InternetMinutes > s.MaxMinutes)) InternetMinutes = Math.Min(s.DurationMinutes, s.MaxMinutes);
         UpdateInternetTexts();
     }
 
@@ -335,9 +353,8 @@ public sealed partial class DashboardViewModel : ViewModelBase
     }
 
     private string NoInternetAccessMessage() =>
-        User.Role == "Operator" && !TotpProvisioned
-            ? "Unblocking the internet needs the IT unlock code, which is not set up on this PC. Ask an Admin."
-            : "Only an Admin can change internet access.";
+        CanControlInternet ? "Internet control is turned off. An Admin can turn it on in Settings."
+                           : "Your role cannot change internet access.";
 
     [RelayCommand]
     private async Task BlockInternetNowAsync()

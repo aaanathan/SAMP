@@ -28,17 +28,23 @@ public sealed record LogExportFinishInfo(string Footer);
 /// <summary>One device SAMP has just blocked.</summary>
 public sealed record BlockAlertInfo(long Id, DateTime TimestampUtc, string Name, string ClassName, string? VendorId, string? ProductId, string Reason);
 
+/// <summary>One "the internet has been blocked" message for the person at the PC.</summary>
+public sealed record NetNoticeInfo(long Id, DateTime TimestampUtc, string Text);
+/// <summary>Notices since the id the caller passed. <see cref="LatestId"/> is where the service is now.</summary>
+public sealed record NetNoticesInfo(long LatestId, List<NetNoticeInfo> Notices);
+
 /// <summary>Newly blocked devices since the id the caller passed. <see cref="LatestId"/> is where the service is now.</summary>
 public sealed record BlockAlertsInfo(long LatestId, List<BlockAlertInfo> Alerts);
 
 /// <summary>The shared IT unlock code: <see cref="Provisioned"/> when set up on this PC, <see cref="RequiredForYou"/> when the signed-in user must enter it to unblock.</summary>
+public sealed record SystemLoadInfo(long AgentBytes, int ProcessCount, long SystemTotalBytes, long SystemUsedBytes, string? Breakdown = null);
 public sealed record TotpStatusInfo(bool Provisioned, bool RequiredForYou, int PeriodSeconds);
 
 public sealed record InternetSettingsInfo(bool Enabled, int DurationMinutes, int MaxMinutes, string AllowedNetworks, string DefaultNetworks, string BuiltInNetworks);
 
 public sealed record IntegrityInfo(bool Alerting, string? Details);
 
-public sealed record SettingsInfo(int DurationMinutes, int MaxMinutes, string? ExternalLogPath, bool UninstallPasswordSet, int RetentionDays, string? TimeZoneId = null);
+public sealed record SettingsInfo(int DurationMinutes, int MaxMinutes, string? ExternalLogPath, bool UninstallPasswordSet, int RetentionDays, string? TimeZoneId = null, bool StealthMode = false);
 
 public sealed record RuleInfo(long Id, string Name, bool Enabled, string Action, string MatchType, string Value, string Scope, string? Note, bool DontLog = false)
 {

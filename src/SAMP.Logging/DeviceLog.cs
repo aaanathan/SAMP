@@ -185,12 +185,11 @@ public sealed class DeviceLog : IDisposable
             var result = new List<DeviceLogRecord>();
             foreach (var file in ListFiles().OrderByDescending(f => f.Day))
             {
-                foreach (var r in ReadFile(file).OrderByDescending(r => r.Seq))
-                {
-                    if (!eventTypes.Contains(r.EventType)) continue;
-                    result.Add(r);
-                    if (result.Count >= limit) return result;
-                }
+                // filtered and limited inside SQLite: the day's other records (a heartbeat a minute) are never loaded or decrypted into memory
+                var need = limit - result.Count;
+                if (_db != null && file.Day == _dbDay) result.AddRange(ReadEvents(_db, eventTypes, need));
+                else { using var db = Open(file.Day); result.AddRange(ReadEvents(db, eventTypes, need)); }
+                if (result.Count >= limit) break;
             }
             return result;
         }
@@ -380,6 +379,21 @@ public sealed class DeviceLog : IDisposable
         using var db = Open(file.Day);
         return ReadFrom(db);
     }
+
+    private static List<DeviceLogRecord> ReadEvents(SqlCipherDatabase db, IReadOnlyCollection<string> types, int limit) => db.With(c =>
+    {
+        var list = new List<DeviceLogRecord>();
+        if (types.Count == 0 || limit <= 0) return list;
+        var names = types.Select((_, i) => "$t" + i).ToArray();
+        var args = types.Select((t, i) => ("$t" + i, (object?)t)).ToArray();
+        using var cmd = c.Cmd(
+            $"SELECT Seq, TimestampUtc, EventType, Payload, PrevHash, Hash FROM DeviceLog WHERE EventType IN ({string.Join(",", names)}) ORDER BY Seq DESC LIMIT {limit};",
+            args);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new DeviceLogRecord(r.GetInt64(0), SqliteExtensions.ParseUtc(r.GetString(1)), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
+        return list;
+    });
 
     private static List<DeviceLogRecord> ReadFrom(SqlCipherDatabase db) => db.With(c =>
     {
