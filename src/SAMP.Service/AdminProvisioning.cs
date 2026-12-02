@@ -27,9 +27,11 @@ public static class AdminProvisioning
         if (!File.Exists(path)) return false;
         try
         {
-            if (userStore.List().Count > 0)
+            var existing = userStore.List();
+            if (existing.Count > 0)
             {
-                audit.Append(null, "provision.skipped", "Default credentials were ignored because setup was already completed.");
+                // An upgrade over an existing install: never touch existing accounts or passwords, but add the IT Admin if it is missing.
+                AddMissingItAdmin(existing, users, userStore, audit, path);
                 return true;
             }
             var c = Parse(File.ReadAllText(path));
@@ -66,6 +68,35 @@ public static class AdminProvisioning
             try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
         return true;
+    }
+
+    private static void AddMissingItAdmin(IReadOnlyList<User> existing, UserService users, IUserStore userStore, IAuditLog audit, string path)
+    {
+        const string skipped = "Default credentials were ignored because setup was already completed.";
+        Credentials c;
+        try { c = Parse(File.ReadAllText(path)); }
+        catch (Exception e) when (e is ArgumentException or JsonException or FormatException or IOException)
+        {
+            audit.Append(null, "provision.skipped", skipped);
+            return;
+        }
+        var owner = existing.FirstOrDefault(u => u.Role == Role.Admin && u.IsActive);
+        if (c.ItAdminUsername == null || owner == null || userStore.GetByUsername(c.ItAdminUsername.Trim()) != null)
+        {
+            audit.Append(null, "provision.skipped", skipped);
+            return;
+        }
+        try
+        {
+            var it = users.CreateUser(owner.Id, c.ItAdminUsername, c.ItAdminDisplayName, c.ItAdminPassword!, Role.Admin, c.RequireAdminPasswordChange);
+            audit.Append(owner.Id, "provision.it_admin_added",
+                $"The IT Admin '{it.Username}' was added from the installer's defaults during an upgrade; existing accounts were not changed" +
+                (c.RequireAdminPasswordChange ? "; the IT Admin must change the password at first sign-in." : "."));
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or PasswordPolicyException)
+        {
+            audit.Append(null, "provision.failed", $"The IT Admin could not be added during the upgrade ({e.Message}).");
+        }
     }
 
     public static Credentials Parse(string fileText)

@@ -350,6 +350,30 @@ public class AdminProvisioningTests : IDisposable
     }
 
     [Fact]
+    public void An_upgrade_adds_a_missing_IT_admin_without_touching_existing_accounts()
+    {
+        _a.Setup();
+        var before = _a.E.Users.List().Count;
+        Drop(new { adminUsername = "other", adminPassword = AdminPw, uninstallPassword = UninstallPw, requireAdminPasswordChange = false,
+                   itAdminUsername = "it_admin", itAdminDisplayName = "IT Administrator", itAdminPassword = ItPw });
+        Assert.True(Import());
+
+        Assert.Equal(before + 1, _a.E.Users.List().Count);
+        Assert.Null(_a.E.Users.GetByUsername("other"));
+        var it = _a.Call("login", args: new { username = "it_admin", password = ItPw });
+        Assert.True(it.Ok, it.Error);
+        Assert.Equal("Admin", it.Data!.Value.GetProperty("user").GetProperty("role").GetString());
+        Assert.Contains(_a.E.Audit.Query(20), e => e.Action == "provision.it_admin_added");
+        Assert.False(File.Exists(Path.Combine(_dir, AdminProvisioning.FileName)));
+
+        // a second upgrade finds it and changes nothing
+        Drop(new { adminUsername = "other", adminPassword = AdminPw, uninstallPassword = UninstallPw, itAdminUsername = "it_admin", itAdminPassword = "Another-Secret-9981!" });
+        Assert.True(Import());
+        Assert.Equal(before + 1, _a.E.Users.List().Count);
+        Assert.True(_a.Call("login", args: new { username = "it_admin", password = ItPw }).Ok);
+    }
+
+    [Fact]
     public void Garbage_files_are_consumed_without_crashing_and_an_existing_setup_is_never_overwritten()
     {
         Directory.CreateDirectory(_dir);
