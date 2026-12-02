@@ -156,7 +156,7 @@ public sealed class DeviceLog : IDisposable
     // ---- reading ---------------------------------------------------------------------------------
 
     /// <summary>Newest first.</summary>
-    public IReadOnlyList<DeviceLogRecord> Query(DateTime? fromUtc, DateTime? toUtc, int limit)
+    public IReadOnlyList<DeviceLogRecord> Query(DateTime? fromUtc, DateTime? toUtc, int limit, IReadOnlyCollection<string>? excludeTypes = null)
     {
         lock (_lock)
         {
@@ -169,6 +169,7 @@ public sealed class DeviceLog : IDisposable
                 {
                     if (fromUtc is { } ff && r.TimestampUtc < ff) continue;
                     if (toUtc is { } tt && r.TimestampUtc > tt) continue;
+                    if (excludeTypes != null && excludeTypes.Contains(r.EventType)) continue;
                     result.Add(r);
                     if (result.Count >= limit) return result;
                 }
@@ -178,21 +179,29 @@ public sealed class DeviceLog : IDisposable
     }
 
     /// <summary>Newest first, only the given event types. Stops at <paramref name="limit"/> so a long history is not read in full.</summary>
-    public IReadOnlyList<DeviceLogRecord> QueryEvents(IReadOnlyCollection<string> eventTypes, int limit)
+    public IReadOnlyList<DeviceLogRecord> QueryEvents(IReadOnlyCollection<string> eventTypes, int limit, DateTime? fromUtc = null, DateTime? toUtc = null)
     {
         lock (_lock)
         {
             var result = new List<DeviceLogRecord>();
             foreach (var file in ListFiles().OrderByDescending(f => f.Day))
             {
+                if (fromUtc is { } f && file.Day < DateOnly.FromDateTime(f)) continue;
+                if (toUtc is { } t && file.Day > DateOnly.FromDateTime(t)) continue;
                 // filtered and limited inside SQLite: the day's other records (a heartbeat a minute) are never loaded or decrypted into memory
                 var need = limit - result.Count;
-                if (_db != null && file.Day == _dbDay) result.AddRange(ReadEvents(_db, eventTypes, need));
-                else { using var db = Open(file.Day); result.AddRange(ReadEvents(db, eventTypes, need)); }
+                var rows = _db != null && file.Day == _dbDay ? ReadEvents(_db, eventTypes, need) : ReadClosedDay(file.Day, eventTypes, need);
+                result.AddRange(rows.Where(r => (fromUtc is not { } ff || r.TimestampUtc >= ff) && (toUtc is not { } tt || r.TimestampUtc <= tt)));
                 if (result.Count >= limit) break;
             }
             return result;
         }
+    }
+
+    private List<DeviceLogRecord> ReadClosedDay(DateOnly day, IReadOnlyCollection<string> eventTypes, int limit)
+    {
+        using var db = Open(day);
+        return ReadEvents(db, eventTypes, limit);
     }
 
     /// <summary>

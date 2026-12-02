@@ -1,0 +1,14 @@
+Npcap installer bundled with SAMP
+---------------------------------
+File:      npcap-1.90.exe (unmodified, as downloaded)
+Source:    https://npcap.com/dist/npcap-1.90.exe
+Version:   1.90
+Signed by: Nmap Software LLC (DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1), valid until 2027-06-10
+SHA-256:   682B57E1C05EF375931975C9D6DED40888F4BFDF9F4B11571E654F962F1199B6
+
+installer\build.ps1 checks the signature before bundling and stops if it is not valid and from Nmap Software LLC.
+To update: download the newest installer from https://npcap.com, put it in this folder (delete the old one), rebuild.
+
+LICENCE: Npcap is licensed by Nmap Software LLC (https://npcap.com/oem/). The free licence covers personal and internal use on a
+small number of PCs and does NOT allow redistribution. Giving this SAMP installer to other organisations, or installing it on
+more PCs than the free licence allows, needs Npcap's OEM licence. That is your responsibility to check.

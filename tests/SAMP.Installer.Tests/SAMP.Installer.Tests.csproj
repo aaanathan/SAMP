@@ -16,6 +16,7 @@
     <Using Include="Xunit" />
     <Content Include="..\..\installer\SAMP.iss" Link="SAMP.iss" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\installer\repair\Repair-SAMP.ps1" Link="Repair-SAMP.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\installer\build.ps1" Link="build.ps1" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\src\SAMP.UninstallGuard\Program.cs" Link="GuardProgram.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\src\SAMP.Service\Program.cs" Link="ServiceProgram.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\src\SAMP.Monitor\Program.cs" Link="MonitorProgram.cs.txt" CopyToOutputDirectory="PreserveNewest" />

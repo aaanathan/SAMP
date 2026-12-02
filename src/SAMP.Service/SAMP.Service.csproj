@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
+    <PackageReference Include="SharpPcap" Version="6.3.0" />
     <ProjectReference Include="..\SAMP.Core\SAMP.Core.csproj" />
     <ProjectReference Include="..\SAMP.Security\SAMP.Security.csproj" />
     <ProjectReference Include="..\SAMP.Data\SAMP.Data.csproj" />

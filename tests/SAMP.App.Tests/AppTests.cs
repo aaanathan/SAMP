@@ -187,6 +187,13 @@ public sealed class FakeService(Clock clock) : ISampService
     public Task<Result<List<AuditRow>>> QueryAuditAsync(int l) => Task.FromResult(Result<List<AuditRow>>.Success(AuditRows.ToList()));
     public Task<Result<VerifyInfo>> VerifyAuditAsync() => Task.FromResult(Result<VerifyInfo>.Success(new(true, null, null, null, null, 3)));
     public List<DeviceLogRow> LogRows { get; } = new();
+    public List<NetBlockRow> NetRows { get; } = new();
+    public bool? NetLogWindowsSaved;
+    public string? LastNetKind;
+    public NetCaptureStatusInfo CaptureInfo { get; set; } = new("running", "", 2, 0, null);
+    public Task<Result<List<NetBlockRow>>> QueryNetBlocksAsync(DateTime? f, DateTime? t, int l, string kind = "all") { LastNetKind = kind; return Task.FromResult(Result<List<NetBlockRow>>.Success(NetRows.ToList())); }
+    public Task<Result<NetCaptureStatusInfo>> GetNetCaptureStatusAsync() => Task.FromResult(Result<NetCaptureStatusInfo>.Success(CaptureInfo));
+    public Task<Result<bool>> SetNetLogWindowsTrafficAsync(bool enabled) { NetLogWindowsSaved = enabled; return Task.FromResult(Yes); }
     public Task<Result<List<DeviceLogRow>>> QueryDeviceLogAsync(DateTime? f, DateTime? t, int l) => Task.FromResult(Result<List<DeviceLogRow>>.Success(LogRows.ToList()));
     public int? RetentionSaved;
     public Task<Result<LogExportStartInfo>> StartLogExportAsync(string password, DateTime? fromUtc, DateTime? toUtc, bool includeHeartbeats) =>
@@ -359,7 +366,7 @@ public class ShellTests
     {
         await SignIn("Admin");
         Assert.Equal(ShellState.Main, _shell.State);
-        Assert.Equal(["Dashboard", "Policy", "Users", "Device Rules", "Device Log", "Audit Log", "Settings", "My Account"], _shell.NavItems.Select(n => n.Title).ToArray());
+        Assert.Equal(["Dashboard", "Policy", "Users", "Device Rules", "Device Log", "Network Log", "Audit Log", "Settings", "My Account"], _shell.NavItems.Select(n => n.Title).ToArray());
 
         await _shell.LogoutAsync();
         await SignIn("Operator");
@@ -1559,5 +1566,70 @@ public class LogExportViewModelTests : IDisposable
         await vm.SaveRetentionCommand.ExecuteAsync(null);
         Assert.Equal(saved ? days : null, svc.RetentionSaved);
         Assert.Equal(saved, vm.ErrorMessage == null);
+    }
+}
+
+public class NetworkLogViewModelTests
+{
+    private static NetBlockRow Row(string process, string ip, string host = "", int port = 443, int count = 1) =>
+        new(1, new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc), process, @"C:pps\" + process, 10, ip, port, "TCP", host, count, false);
+
+    [Fact]
+    public async Task The_page_lists_what_the_service_returns_and_filters_by_program_address_or_host()
+    {
+        var svc = new FakeService(new Clock());
+        svc.NetRows.Add(Row("chrome.exe", "142.250.1.1", "www.google.com"));
+        svc.NetRows.Add(Row("curl.exe", "93.184.216.34", "example.com", 80));
+        var vm = new NetworkLogViewModel(svc);
+        await vm.LoadAsync();
+        Assert.Equal(2, vm.Rows.Count);
+
+        vm.Filter = "google";
+        Assert.Single(vm.Rows);
+        vm.Filter = "93.184";
+        Assert.Equal("curl.exe", vm.Rows[0].Process);
+        vm.Filter = "80";
+        Assert.Equal("curl.exe", vm.Rows[0].Process);
+        vm.Filter = "";
+        Assert.Equal(2, vm.Rows.Count);
+    }
+
+    [Fact]
+    public async Task The_Show_selector_asks_the_service_for_allowed_or_blocked_rows()
+    {
+        var svc = new FakeService(new Clock());
+        var vm = new NetworkLogViewModel(svc);
+        await vm.LoadAsync();
+        Assert.Equal("all", svc.LastNetKind);
+
+        vm.View = "Blocked";
+        await Task.Delay(50);
+        Assert.Equal("blocked", svc.LastNetKind);
+        vm.View = "Allowed";
+        await Task.Delay(50);
+        Assert.Equal("allowed", svc.LastNetKind);
+    }
+
+    [Theory]
+    [InlineData("running", "Packet capture is running on 2 adapter(s).")]
+    [InlineData("npcap-missing", "Packet capture is OFF: Npcap is not installed")]
+    [InlineData("starting", "Packet capture is starting.")]
+    [InlineData("error", "Packet capture is not working")]
+    public async Task The_page_says_what_the_packet_capture_is_doing(string state, string expected)
+    {
+        var svc = new FakeService(new Clock()) { CaptureInfo = new NetCaptureStatusInfo(state, "boom", 2, 0, null) };
+        var vm = new NetworkLogViewModel(svc);
+        await vm.LoadAsync();
+        Assert.StartsWith(expected, vm.CaptureText);
+    }
+
+    [Fact]
+    public void Byte_counts_are_shown_in_readable_units()
+    {
+        Assert.Equal("", NetBlockRow.Size(0));
+        Assert.Equal("512 B", NetBlockRow.Size(512));
+        Assert.Equal("1.5 KB", NetBlockRow.Size(1536));
+        Assert.Equal("2 MB", NetBlockRow.Size(2 * 1024 * 1024));
+        Assert.Equal("3.5 GB", NetBlockRow.Size(3584L * 1024 * 1024));
     }
 }

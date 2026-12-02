@@ -33,16 +33,17 @@ public sealed class ServiceApi : IIpcHandler
     private readonly TotpService? _totp;
     private readonly BlockAlertBuffer? _alerts;
     private readonly NetNoticeBuffer? _notices;
+    private readonly CaptureStatus? _capture;
     private readonly LogExportService? _export;
 
     public ServiceApi(UserService users, IUserStore userStore, SessionManager sessions, UnblockManager unblock, BlockRuleService rules,
         UninstallPasswordService uninstall, IAuditLog audit, DeviceLog deviceLog, ISettingsStore settings, LogMaintenance maintenance,
         RecoveryKeyService recovery, LoginThrottle throttle, IntegrityMonitor integrity, MaintenanceWindow window,
-        InternetAccessManager? internet = null, TotpService? totp = null, BlockAlertBuffer? alerts = null, LogExportService? export = null, NetNoticeBuffer? notices = null)
+        InternetAccessManager? internet = null, TotpService? totp = null, BlockAlertBuffer? alerts = null, LogExportService? export = null, NetNoticeBuffer? notices = null, CaptureStatus? capture = null)
     {
         _users = users; _userStore = userStore; _sessions = sessions; _unblock = unblock; _rules = rules;
         _uninstall = uninstall; _audit = audit; _deviceLog = deviceLog; _settings = settings; _maintenance = maintenance;
-        _recovery = recovery; _throttle = throttle; _integrity = integrity; _window = window; _internet = internet; _totp = totp; _alerts = alerts; _export = export; _notices = notices;
+        _recovery = recovery; _throttle = throttle; _integrity = integrity; _window = window; _internet = internet; _totp = totp; _alerts = alerts; _export = export; _notices = notices; _capture = capture;
         _users.UserAccessChanged += id => _sessions.RevokeAllForUser(id);
     }
 
@@ -449,7 +450,16 @@ public sealed class ServiceApi : IIpcHandler
                     allowedNetworks = net.GetAllowedNetworksText(),
                     defaultNetworks = NetworkRanges.DefaultText(),
                     builtInNetworks = string.Join(", ", NetworkRanges.BuiltInAllowed),
+                    logWindowsTraffic = _settings.Get(SettingKeys.NetLogWindowsTraffic) == "1",
                 };
+            }
+
+            case "internet.setLogWindows":
+            {
+                var on = a.Bool("enabled");
+                _settings.Set(SettingKeys.NetLogWindowsTraffic, on ? "1" : "0");
+                _audit.Append(session.UserId, "netlog.windows_traffic", on ? "recorded" : "hidden");
+                return null;
             }
 
             case "internet.setEnabled":
@@ -514,7 +524,16 @@ public sealed class ServiceApi : IIpcHandler
                 return null;
 
             case "devicelog.query":
-                return _deviceLog.Query(a.OptDate("fromUtc"), a.OptDate("toUtc"), Math.Clamp(a.OptInt("limit") ?? 200, 1, 5000));
+                return _deviceLog.Query(a.OptDate("fromUtc"), a.OptDate("toUtc"), Math.Clamp(a.OptInt("limit") ?? 200, 1, 5000), [NetFlowRecorder.EventType]);   // flows have their own page; a minute of them would bury the device events
+
+            case "netlog.query":
+                return NetworkActivity.Recent(_deviceLog, a.OptDate("fromUtc"), a.OptDate("toUtc"), Math.Clamp(a.OptInt("limit") ?? 300, 1, 5000), a.OptStr("kind"));
+
+            case "netlog.status":
+            {
+                var c = _capture?.Snapshot() ?? ("unavailable", "", 0, 0L, (DateTime?)null);
+                return new { state = c.Item1, detail = c.Item2, adapters = c.Item3, dropped = c.Item4, lastFlushUtc = c.Item5 };
+            }
 
             case "devicelog.verify":
                 return _deviceLog.Verify();

@@ -42,6 +42,7 @@ var alertRelay = new AlertRelay(WindowsSessionLauncher.UiIsRunningInActiveSessio
 alerts.AlertAdded += a => { if (settings.Get(SettingKeys.StealthMode) != "1") alertRelay.OnAlert(a); };   // stealth mode: never start the app for an alert
 var unblock = new UnblockManager(new SqliteUnblockSessionStore(db), new SqliteBlockRuleStore(db),
     new RegistryUsbBlocker(new WindowsRegistryAccess()), devices, settings, audit, clock, notifier: alerts, describeUser: DescribeUser);
+var captureStatus = new CaptureStatus();   // what the packet capture is doing, shown on the Network Log page
 var netNotices = new NetNoticeBuffer(clock);   // "the internet was blocked" notices the app shows as a Windows notification
 var internet = new InternetAccessManager(new SqliteUnblockSessionStore(db, SqliteUnblockSessionStore.InternetTable),
     new WindowsFirewallBlocker(), settings, audit, clock, describeUser: DescribeUser, onBlocked: netNotices.Add);
@@ -77,10 +78,11 @@ builder.Services.AddSingleton(alertRelay);
 builder.Services.AddSingleton(internet);
 builder.Services.AddSingleton(maintenance);
 builder.Services.AddSingleton(new ServiceApi(users, userStore, sessions, unblock, ruleService, uninstall, audit, deviceLog, settings, maintenance, recovery, throttle, integrity, maintenanceWindow, internet, totp, alerts,
-    new LogExportService(audit, deviceLog, clock, settings, id => userStore.GetById(id)?.Username, Environment.MachineName), netNotices));
+    new LogExportService(audit, deviceLog, clock, settings, id => userStore.GetById(id)?.Username, Environment.MachineName), netNotices, captureStatus));
 builder.Services.AddSingleton(integrity);
 builder.Services.AddSingleton(new MonitorApi(unblock, deviceLog, alerts));
 builder.Services.AddHostedService<WatchdogWorker>();
 builder.Services.AddHostedService<PipeWorker>();
+NetworkLogRegistration.Add(builder.Services, deviceLog, settings, clock, internet, captureStatus);   // network log: blocked connections + packet capture
 
 await builder.Build().RunAsync();

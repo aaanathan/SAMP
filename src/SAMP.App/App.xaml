@@ -357,6 +357,7 @@
         <DataTemplate DataType="{x:Type vm:UsersViewModel}"><v:UsersView/></DataTemplate>
         <DataTemplate DataType="{x:Type vm:RulesViewModel}"><v:RulesView/></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DeviceLogViewModel}"><v:DeviceLogView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:NetworkLogViewModel}"><v:NetworkLogView/></DataTemplate>
         <DataTemplate DataType="{x:Type vm:AuditViewModel}"><v:AuditView/></DataTemplate>
         <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsView/></DataTemplate>
     </Application.Resources>

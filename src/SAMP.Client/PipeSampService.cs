@@ -114,6 +114,10 @@ public sealed class PipeSampService(PipeClient pipe) : ISampService
     public Task<Result<bool>> SetInternetDurationAsync(int minutes, bool applyToCurrent) => CallAsync("internet.setDuration", new { minutes, applyToCurrent }, True);
     public Task<Result<bool>> SetInternetMaxAsync(int minutes) => CallAsync("internet.setMax", new { minutes }, True);
     public Task<Result<bool>> SetInternetNetworksAsync(string networks) => CallAsync("internet.setNetworks", new { networks }, True);
+    public Task<Result<bool>> SetNetLogWindowsTrafficAsync(bool enabled) => CallAsync("internet.setLogWindows", new { enabled }, True);
+    public Task<Result<List<NetBlockRow>>> QueryNetBlocksAsync(DateTime? fromUtc, DateTime? toUtc, int limit, string kind = "all") =>
+        CallAsync<List<NetBlockRow>>("netlog.query", new { fromUtc = fromUtc?.ToString("o"), toUtc = toUtc?.ToString("o"), limit, kind });
+    public Task<Result<NetCaptureStatusInfo>> GetNetCaptureStatusAsync() => CallAsync<NetCaptureStatusInfo>("netlog.status");
 
     public Task<Result<bool>> BlockAsync() => CallAsync("block", map: True);
 

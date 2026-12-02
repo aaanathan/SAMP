@@ -28,6 +28,34 @@ public class InnoScriptTests
     }
 
     [Fact]
+    public void Npcap_is_bundled_and_started_by_setup_but_only_when_missing_and_never_removed_by_it()
+    {
+        // Bundled as the official installer, extracted to a temporary folder only when needed (not copied to the install folder).
+        Assert.Matches(@"Source: ""\{#NpcapFile\}"";[^\n]*Flags: dontcopy", _iss);
+        Assert.Contains("ExtractTemporaryFile('npcap-setup.exe')", _iss);
+
+        // Skipped when already installed; run before the services are created; a silent setup never waits on its window.
+        var install = Regex.Match(_iss, @"procedure InstallNpcap;(.|\n)*?\nend;").Value;
+        Assert.True(install.IndexOf("NpcapInstalled", StringComparison.Ordinal) < install.IndexOf("ShellExec", StringComparison.Ordinal));
+        Assert.Contains("WizardSilent", install);
+        Assert.Contains("ewWaitUntilTerminated", install);
+        Assert.True(_iss.IndexOf("    InstallNpcap;", StringComparison.Ordinal) < _iss.IndexOf("CreateService(MainService", StringComparison.Ordinal));
+
+        // Other programs (Wireshark, Nmap) may use Npcap, so uninstalling SAMP leaves it alone.
+        var uninstall = _iss[_iss.IndexOf("CurUninstallStepChanged", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("npcap", uninstall, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void The_build_only_bundles_an_Npcap_installer_signed_by_Nmap_Software()
+    {
+        var build = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "build.ps1"));
+        Assert.Contains("Get-AuthenticodeSignature", build);
+        Assert.Contains("CN=Nmap Software LLC", build);
+        Assert.Contains("/DNpcapFile=", build);
+    }
+
+    [Fact]
     public void Service_names_match_the_hosts_and_the_partner_supervisors()
     {
         Assert.Contains("MainService = 'SAMPService'", _iss);

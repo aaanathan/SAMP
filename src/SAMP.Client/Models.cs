@@ -40,7 +40,22 @@ public sealed record BlockAlertsInfo(long LatestId, List<BlockAlertInfo> Alerts)
 public sealed record SystemLoadInfo(long AgentBytes, int ProcessCount, long SystemTotalBytes, long SystemUsedBytes, string? Breakdown = null);
 public sealed record TotpStatusInfo(bool Provisioned, bool RequiredForYou, int PeriodSeconds);
 
-public sealed record InternetSettingsInfo(bool Enabled, int DurationMinutes, int MaxMinutes, string AllowedNetworks, string DefaultNetworks, string BuiltInNetworks);
+public sealed record InternetSettingsInfo(bool Enabled, int DurationMinutes, int MaxMinutes, string AllowedNetworks, string DefaultNetworks, string BuiltInNetworks, bool LogWindowsTraffic = false);
+
+/// <summary>One connection the internet block stopped: which program tried to reach which address (and host name, when Windows had just looked it up).</summary>
+public sealed record NetBlockRow(long Seq, DateTime TimestampUtc, string Process, string Path, int ProcessId, string RemoteIp, int RemotePort,
+    string Protocol, string Hostname, int Count, bool WindowsTraffic, string Result = "Blocked", string Direction = "Out",
+    long BytesOut = 0, long BytesIn = 0, long Packets = 0)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public string SentText => Size(BytesOut);
+    [System.Text.Json.Serialization.JsonIgnore] public string ReceivedText => Size(BytesIn);
+
+    public static string Size(long bytes) =>
+        bytes <= 0 ? "" : bytes < 1024 ? bytes + " B" : bytes < 1024 * 1024 ? $"{bytes / 1024.0:0.#} KB" : bytes < 1024L * 1024 * 1024 ? $"{bytes / 1048576.0:0.#} MB" : $"{bytes / 1073741824.0:0.##} GB";
+}
+
+/// <summary>What the packet capture is doing: "running", "npcap-missing", "error" or "starting".</summary>
+public sealed record NetCaptureStatusInfo(string State, string Detail, int Adapters, long Dropped, DateTime? LastFlushUtc);
 
 public sealed record IntegrityInfo(bool Alerting, string? Details);
 

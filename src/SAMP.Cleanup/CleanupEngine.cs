@@ -33,11 +33,17 @@ public sealed class CleanupEngine(Action<string> say)
         say($"SAMP forced removal. Program folder: {appDir}");
         if (!IsSafeToDelete(appDir)) { say($"REFUSED: '{appDir}' does not look like a SAMP folder, so it will not be deleted. Use --app-dir with the right folder."); return 2; }
 
+        // "Running" is not enough to call it healthy: a service that crashes at start is restarted by Windows again and again and
+        // reads as running or starting half the time. Only a service that actually answers on its pipe is left to the normal uninstall.
         if (!o.Force && ServiceState("SAMPService") == "RUNNING" && File.Exists(Path.Combine(appDir, "SAMP.Service.exe")))
         {
-            say("SAMP is installed and running normally. Remove it with Settings > Apps > SAMP > Uninstall (it asks for the uninstall password).");
-            say("If you really must remove it without the password, run this tool again with --force.");
-            return 2;
+            if (ServiceAnswers())
+            {
+                say("SAMP is installed and running normally. Remove it with Settings > Apps > SAMP > Uninstall (it asks for the uninstall password).");
+                say("If you really must remove it without the password, run this tool again with --force.");
+                return 2;
+            }
+            say("The SAMP service is installed but does not answer (it is stopped, starting over and over, or crashing). Treating the installation as damaged.");
         }
 
         Step("1/8  Stopping and removing the SAMP services and programs (as SYSTEM)");
@@ -245,7 +251,9 @@ public sealed class CleanupEngine(Action<string> say)
     private int Verify(string appDir, bool keepData)
     {
         var left = new List<string>(_leftovers);
-        left.AddRange(ServiceNames.Where(ServiceExists).Select(n => $"service {n}"));
+        var stillListed = ServiceNames.Where(ServiceExists).ToList();
+        if (stillListed.Count > 0) _rebootNeeded = true;   // Windows drops a deleted service from its list only at the next start
+        left.AddRange(stillListed.Select(n => $"service {n} (still listed by Windows)"));
         left.AddRange(ProcessNames.Where(IsRunning).Select(p => $"process {p}"));
         if (Directory.Exists(appDir)) left.Add(appDir);
         if (!keepData)
@@ -270,6 +278,18 @@ public sealed class CleanupEngine(Action<string> say)
 
     // ---- helpers -------------------------------------------------------------------------------------------
 
+    /// <summary>True when the SAMP service serves its pipe, i.e. it really started and is working.</summary>
+    private static bool ServiceAnswers()
+    {
+        try
+        {
+            using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", "samp-ui", System.IO.Pipes.PipeDirection.InOut);
+            pipe.Connect(3000);
+            return true;
+        }
+        catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
     private static string ServiceState(string name)
     {
         var (rc, text) = Capture("sc.exe", $"query {name}");
@@ -277,8 +297,13 @@ public sealed class CleanupEngine(Action<string> say)
         return text.Contains("RUNNING", StringComparison.Ordinal) ? "RUNNING" : "OTHER";
     }
 
+    /// <summary>
+    /// True while the service is registered either on disk (registry) or in the running service manager. Deleting the registry key
+    /// alone leaves the service listed in memory until the next restart, and setup refuses to install while it is listed (sc: 1060 = does not exist).
+    /// </summary>
     private static bool ServiceExists(string name) =>
-        Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{name}") != null;
+        Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{name}") != null
+        || Run("sc.exe", $"query {name}") != 1060;
 
     private static bool IsRunning(string exe) => Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)).Length > 0;
 

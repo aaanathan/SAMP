@@ -164,6 +164,7 @@ public sealed partial class ShellViewModel : ViewModelBase
             NavItems.Add(new NavItem("Users", new UsersViewModel(_svc)));
             NavItems.Add(new NavItem("Device Rules", Rules));
             NavItems.Add(new NavItem("Device Log", DeviceLog));
+            NavItems.Add(new NavItem("Network Log", new NetworkLogViewModel(_svc)));
             NavItems.Add(new NavItem("Audit Log", new AuditViewModel(_svc)));
             NavItems.Add(new NavItem("Settings", new SettingsViewModel(_svc)));
         }

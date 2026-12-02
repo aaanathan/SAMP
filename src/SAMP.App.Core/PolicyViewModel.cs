@@ -61,6 +61,7 @@ public sealed partial class PolicyViewModel(ISampService svc, DashboardViewModel
     [ObservableProperty] private bool _internetApplyToCurrent;
     [ObservableProperty] private string _allowedNetworks = "";
     [ObservableProperty] private string _builtInNetworks = "";
+    [ObservableProperty] private bool _logWindowsTraffic;
     private string _defaultNetworks = "";
 
     public override async Task LoadAsync()
@@ -101,6 +102,16 @@ public sealed partial class PolicyViewModel(ISampService svc, DashboardViewModel
         AllowedNetworks = s.AllowedNetworks;
         BuiltInNetworks = s.BuiltInNetworks;
         _defaultNetworks = s.DefaultNetworks;
+        LogWindowsTraffic = s.LogWindowsTraffic;
+    }
+
+    [RelayCommand]
+    private async Task SaveNetLogAsync()
+    {
+        var on = LogWindowsTraffic;
+        await RunAsync(() => svc.SetNetLogWindowsTrafficAsync(on), _ => { },
+            on ? "The Network Log now also records connections made by Windows itself."
+               : "The Network Log now hides connections made by Windows itself.");
     }
 
     [RelayCommand]

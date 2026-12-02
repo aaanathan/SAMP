@@ -15,7 +15,9 @@ public static class AdminProvisioning
 {
     public const string FileName = "admin-provision.txt";
 
-    public sealed record Credentials(string AdminUsername, string AdminDisplayName, string AdminPassword, string UninstallPassword, bool RequireAdminPasswordChange);
+    /// <param name="ItAdminUsername">Optional second Admin for IT (all three IT fields are set together, or none).</param>
+    public sealed record Credentials(string AdminUsername, string AdminDisplayName, string AdminPassword, string UninstallPassword, bool RequireAdminPasswordChange,
+        string? ItAdminUsername = null, string ItAdminDisplayName = "", string? ItAdminPassword = null);
 
     /// <returns>True when a file was found (and consumed, whether or not it was usable).</returns>
     public static bool ImportPending(UserService users, IUserStore userStore, UninstallPasswordService uninstall, IAuditLog audit, string? directory = null)
@@ -31,12 +33,27 @@ public static class AdminProvisioning
                 return true;
             }
             var c = Parse(File.ReadAllText(path));
-            uninstall.EnsureAcceptable(c.UninstallPassword);   // check both secrets first so a bad one cannot leave a half-finished setup
+            // Check every secret first so a bad one cannot leave a half-finished setup.
+            uninstall.EnsureAcceptable(c.UninstallPassword);
+            users.EnsurePasswordAcceptable(c.AdminUsername, c.AdminPassword);
+            if (c.ItAdminUsername != null)
+            {
+                if (string.Equals(c.ItAdminUsername.Trim(), c.AdminUsername.Trim(), StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("The IT Admin must have a different user name from the first Admin.");
+                users.EnsurePasswordAcceptable(c.ItAdminUsername, c.ItAdminPassword!);
+            }
+
             var admin = users.CreateInitialAdmin(c.AdminUsername, c.AdminDisplayName, c.AdminPassword, mustChange: c.RequireAdminPasswordChange);
             uninstall.SetInitial(admin.Id, c.UninstallPassword);
+            var itNote = "";
+            if (c.ItAdminUsername != null)
+            {
+                var it = users.CreateUser(admin.Id, c.ItAdminUsername, c.ItAdminDisplayName, c.ItAdminPassword!, Role.Admin, c.RequireAdminPasswordChange);
+                itNote = $" and the IT Admin '{it.Username}'";
+            }
             audit.Append(admin.Id, "provision.completed",
-                $"First Admin '{admin.Username}' and the uninstall password were created from the installer's defaults" +
-                (c.RequireAdminPasswordChange ? "; the Admin must change the password at first sign-in." : "."));
+                $"First Admin '{admin.Username}'{itNote} and the uninstall password were created from the installer's defaults" +
+                (c.RequireAdminPasswordChange ? "; each Admin must change the password at first sign-in." : "."));
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or PasswordPolicyException or JsonException or FormatException or IOException or UnauthorizedAccessException)
         {
@@ -61,7 +78,12 @@ public static class AdminProvisioning
             : throw new ArgumentException($"'{n}' is missing.");
         var change = !r.TryGetProperty("requireAdminPasswordChange", out var c) || c.ValueKind != JsonValueKind.False;   // safer default: true
         var display = r.TryGetProperty("adminDisplayName", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString()! : "";
-        return new Credentials(Req("adminUsername"), display, Req("adminPassword"), Req("uninstallPassword"), change);
+        string? Opt(string n) => r.TryGetProperty(n, out var e) && e.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(e.GetString()) ? e.GetString() : null;
+        var itUser = Opt("itAdminUsername");
+        var itPassword = Opt("itAdminPassword");
+        if ((itUser == null) != (itPassword == null)) throw new ArgumentException("'itAdminUsername' and 'itAdminPassword' must be given together.");
+        return new Credentials(Req("adminUsername"), display, Req("adminPassword"), Req("uninstallPassword"), change,
+            itUser, Opt("itAdminDisplayName") ?? "", itPassword);
     }
 
     private static void Wipe(string path)

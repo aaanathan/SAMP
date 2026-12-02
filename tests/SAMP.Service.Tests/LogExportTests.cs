@@ -287,6 +287,68 @@ public class AdminProvisioningTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_dir, AdminProvisioning.FileName)));
     }
 
+    private const string ItPw = "It-Admin-Secret-4421!";
+
+    [Fact]
+    public void An_IT_admin_is_created_next_to_the_first_admin_with_the_admin_role()
+    {
+        Drop(new { adminUsername = "admin", adminPassword = AdminPw, uninstallPassword = UninstallPw, requireAdminPasswordChange = false,
+                   itAdminUsername = "it_admin", itAdminDisplayName = "IT Administrator", itAdminPassword = ItPw });
+        Assert.True(Import());
+
+        var admin = _a.Call("login", args: new { username = "admin", password = AdminPw });
+        Assert.True(admin.Ok, admin.Error);
+        var it = _a.Call("login", args: new { username = "it_admin", password = ItPw });
+        Assert.True(it.Ok, it.Error);
+        var user = it.Data!.Value.GetProperty("user");
+        Assert.Equal("Admin", user.GetProperty("role").GetString());
+        Assert.Equal("IT Administrator", user.GetProperty("displayName").GetString());
+        Assert.False(user.GetProperty("mustChangePassword").GetBoolean());
+        Assert.Contains(_a.E.Audit.Query(50), e => e.Action == "provision.completed" && (e.Details ?? "").Contains("it_admin"));
+        Assert.DoesNotContain(_a.E.Audit.Query(50), e => (e.Details ?? "").Contains(ItPw) || (e.Details ?? "").Contains(AdminPw));
+        Assert.False(File.Exists(Path.Combine(_dir, AdminProvisioning.FileName)));
+    }
+
+    [Fact]
+    public void Both_admins_must_change_their_password_at_first_sign_in_unless_the_file_says_otherwise()
+    {
+        Drop(new { adminUsername = "admin", adminPassword = AdminPw, uninstallPassword = UninstallPw, itAdminUsername = "it_admin", itAdminPassword = ItPw });
+        Import();
+        Assert.True(_a.Call("login", args: new { username = "admin", password = AdminPw }).Data!.Value.GetProperty("user").GetProperty("mustChangePassword").GetBoolean());
+        Assert.True(_a.Call("login", args: new { username = "it_admin", password = ItPw }).Data!.Value.GetProperty("user").GetProperty("mustChangePassword").GetBoolean());
+    }
+
+    [Fact]
+    public void A_weak_IT_admin_password_creates_nothing_not_even_the_first_admin()
+    {
+        Drop(new { adminUsername = "admin", adminPassword = AdminPw, uninstallPassword = UninstallPw, itAdminUsername = "it_admin", itAdminPassword = "weak" });
+        Assert.True(Import());
+        Assert.True(_a.Call("setup.status").Data!.Value.GetProperty("needsSetup").GetBoolean());
+        Assert.Null(_a.E.Users.GetByUsername("admin"));
+        Assert.Contains(_a.E.Audit.Query(10), e => e.Action == "provision.failed");
+    }
+
+    [Fact]
+    public void The_IT_admin_needs_a_password_and_a_different_name_from_the_first_admin()
+    {
+        Drop(new { adminUsername = "admin", adminPassword = AdminPw, uninstallPassword = UninstallPw, itAdminUsername = "it_admin" });   // no password
+        Assert.True(Import());
+        Assert.True(_a.Call("setup.status").Data!.Value.GetProperty("needsSetup").GetBoolean());
+
+        Drop(new { adminUsername = "admin", adminPassword = AdminPw, uninstallPassword = UninstallPw, itAdminUsername = "ADMIN", itAdminPassword = ItPw });   // same name
+        Assert.True(Import());
+        Assert.True(_a.Call("setup.status").Data!.Value.GetProperty("needsSetup").GetBoolean());
+        Assert.Null(_a.E.Users.GetByUsername("it_admin"));
+    }
+
+    [Fact]
+    public void Without_IT_fields_only_the_first_admin_is_created_as_before()
+    {
+        Drop(new { adminUsername = "admin", adminPassword = AdminPw, uninstallPassword = UninstallPw });
+        Import();
+        Assert.Single(_a.E.Users.List());
+    }
+
     [Fact]
     public void Garbage_files_are_consumed_without_crashing_and_an_existing_setup_is_never_overwritten()
     {

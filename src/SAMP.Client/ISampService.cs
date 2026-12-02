@@ -43,6 +43,12 @@ public interface ISampService
     Task<Result<bool>> SetInternetDurationAsync(int minutes, bool applyToCurrent);
     Task<Result<bool>> SetInternetMaxAsync(int minutes);
     Task<Result<bool>> SetInternetNetworksAsync(string networks);
+    /// <summary>Admin only: whether connections made by Windows itself are recorded in the Network Log (hidden by default).</summary>
+    Task<Result<bool>> SetNetLogWindowsTrafficAsync(bool enabled);
+    /// <summary>Admin only: connections the internet block stopped, newest first.</summary>
+    /// <param name="kind">"blocked", "allowed" (recorded conversations) or "all".</param>
+    Task<Result<List<NetBlockRow>>> QueryNetBlocksAsync(DateTime? fromUtc, DateTime? toUtc, int limit, string kind = "all");
+    Task<Result<NetCaptureStatusInfo>> GetNetCaptureStatusAsync();
 
     Task<Result<List<UserInfo>>> ListUsersAsync();
     Task<Result<UserInfo>> CreateUserAsync(string username, string displayName, string password, string role, bool mustChangePassword);

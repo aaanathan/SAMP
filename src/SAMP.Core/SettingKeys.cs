@@ -19,6 +19,7 @@ public static class SettingKeys
     public const string InternetAllowedNetworks = "net.allowed_networks";
     public const string InternetDurationMinutes = "net.unblock_duration_minutes";
     public const string InternetMaxMinutes = "net.max_unblock_minutes";
+    public const string NetLogWindowsTraffic = "netlog.windows_traffic"; // "1" = also record connections that Windows itself made (hidden by default)
     public const string TotpSecret = "totp.secret";                   // base64 of the machine-protected shared secret
     public const string TotpPeriodSeconds = "totp.period_seconds";
     public const string TotpFailedAttempts = "totp.failed_attempts";

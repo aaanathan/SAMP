@@ -428,6 +428,63 @@ public sealed partial class DeviceLogViewModel(ISampService svc) : ViewModelBase
     }
 }
 
+/// <summary>The connections the internet block has stopped: program, destination, host name and how many times.</summary>
+public sealed partial class NetworkLogViewModel(ISampService svc) : ViewModelBase
+{
+    [ObservableProperty] private DateTime? _from = null;
+    [ObservableProperty] private DateTime? _to = null;
+    [ObservableProperty] private int _limit = 300;
+    [ObservableProperty] private string _filter = "";
+    [ObservableProperty] private NetBlockRow? _selectedRow;
+    [ObservableProperty] private string _view = "All";
+    [ObservableProperty] private string _captureText = "";
+
+    public static IReadOnlyList<string> Views { get; } = ["All", "Allowed", "Blocked"];
+    public ObservableCollection<NetBlockRow> Rows { get; } = new();
+    private List<NetBlockRow> _all = new();
+
+    partial void OnFilterChanged(string value) => ApplyFilter();
+    partial void OnViewChanged(string value) => _ = LoadAsync();
+
+    public override async Task LoadAsync()
+    {
+        var kind = View.ToLowerInvariant();
+        await RunAsync(() => svc.QueryNetBlocksAsync(AppTime.ToUtc(From), AppTime.ToUtc(To), Limit, kind), list =>
+        {
+            _all = list;
+            ApplyFilter();
+        });
+        await LoadCaptureAsync();
+    }
+
+    // Read separately so a failure here neither hides the rows nor wipes their messages.
+    private async Task LoadCaptureAsync()
+    {
+        var r = await svc.GetNetCaptureStatusAsync();
+        if (!r.Ok) { CaptureText = ""; return; }
+        var c = r.Value!;
+        CaptureText = c.State switch
+        {
+            "running" => $"Packet capture is running on {c.Adapters} adapter(s)." + (c.Dropped > 0 ? $" The driver reports {c.Dropped} packets it could not keep up with." : ""),
+            "npcap-missing" => "Packet capture is OFF: Npcap is not installed on this PC, so only blocked connections are recorded. Install Npcap (https://npcap.com) and it starts by itself within a minute.",
+            "starting" => "Packet capture is starting.",
+            _ => "Packet capture is not working: " + (string.IsNullOrWhiteSpace(c.Detail) ? c.State : c.Detail),
+        };
+    }
+
+    private void ApplyFilter()
+    {
+        Rows.Clear();
+        foreach (var r in _all.Where(r => string.IsNullOrWhiteSpace(Filter)
+                                          || r.Process.Contains(Filter, StringComparison.OrdinalIgnoreCase)
+                                          || r.Path.Contains(Filter, StringComparison.OrdinalIgnoreCase)
+                                          || r.RemoteIp.Contains(Filter, StringComparison.OrdinalIgnoreCase)
+                                          || r.Hostname.Contains(Filter, StringComparison.OrdinalIgnoreCase)
+                                          || r.RemotePort.ToString().Equals(Filter.Trim())))
+            Rows.Add(r);
+    }
+}
+
 public sealed partial class AuditViewModel(ISampService svc) : ViewModelBase
 {
     [ObservableProperty] private string? _integrityDetails;

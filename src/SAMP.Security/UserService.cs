@@ -38,6 +38,9 @@ public sealed class UserService
         return Create(null, username, displayName, password, Role.Admin, mustChange);
     }
 
+    /// <summary>Throws when this password would not be accepted for this user name. Creates nothing, so several accounts can be checked before any is made.</summary>
+    public void EnsurePasswordAcceptable(string username, string password) => Enforce(_policy.Validate(password, username.Trim()));
+
     public User CreateUser(long actingUserId, string username, string displayName, string password, Role role, bool mustChangePassword = true)
     {
         RequireAdmin(actingUserId);
